@@ -1,0 +1,200 @@
+#ifndef _GAMEGLOBALS_H_
+#define _GAMEGLOBALS_H_
+
+#include "Player.h"
+#include "MainState.h"
+#include "OptionsState.h"
+#include "PlanetScanState.h"
+#include "TitleState.h"
+#include "raylib.h"
+#include "../Geist/Source/RNG.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+enum GameStates
+{
+    STATE_TITLESTATE = 0,
+    STATE_MAINSTATE,
+    STATE_OPTIONSSTATE,
+    STATE_PLANETSCANSTATE,
+    STATE_LASTSTATE
+};
+
+struct ConsoleString
+{
+    std::string m_String;
+    Color m_Color;
+    unsigned int m_StartTime;
+};
+
+inline float g_drawScale = 1.0f;
+
+inline std::unique_ptr<RNG> g_vitalRNG;
+inline std::unique_ptr<RNG> g_nonVitalRNG;
+
+inline std::shared_ptr<Font> g_font;
+inline std::shared_ptr<Font> g_smallFont;
+
+// Load fonts at an integer multiple of the draw size so downscaling stays crisp.
+inline float g_fontDrawSize = 9.0f;
+inline float g_smallFontDrawSize = 7.0f;
+constexpr int FONT_TEXTURE_LOAD_SIZE = 36;       // g_fontDrawSize * 4
+constexpr int SMALL_FONT_TEXTURE_LOAD_SIZE = 28; // g_smallFontDrawSize * 4
+
+void InitGameFonts();
+void ShutdownGameFonts();
+
+void DrawOutlinedText(std::shared_ptr<Font> font, const std::string& text, Vector2 position, float fontSize, int spacing, Color color);
+
+void DrawParagraph(std::shared_ptr<Font> font, const std::string& text, Vector2 position, float maxwidth, float fontSize, int spacing, Color color, bool outlined = false);
+
+void DebugPrint(std::string text);
+
+// ---------------------------------------------------------------------------
+// Campaign / region database (accessible from any state)
+// ---------------------------------------------------------------------------
+
+constexpr int REGION_CELLS = 128;
+constexpr int REGION_VERTICES = REGION_CELLS + 1;
+
+constexpr float REGION_WATER_HEIGHT = 1.0f;
+
+enum class MapSize
+{
+    Small = 0,
+    Medium,
+    Large,
+    Huge
+};
+
+enum class BattleMode
+{
+    Automatic = 0,
+    OnMap
+};
+
+enum class ResourceDistribution
+{
+    Clumped = 0,
+    Random,
+    Balanced
+};
+
+enum class Difficulty : int
+{
+    Squire = 0,
+    Baron,
+    Viscount,
+    Marquis,
+    King
+};
+
+constexpr int kDifficultyCount = 5;
+constexpr int kMinOpponents = 3;
+constexpr int kMaxOpponents = 7;
+
+const char* DifficultyName(Difficulty difficulty);
+const char* MapSizeName(MapSize size);
+int MapSizeRegionCount(MapSize size);
+int MapSizeStartingRegions(MapSize size);
+const char* BattleModeName(BattleMode mode);
+const char* ResourceDistributionName(ResourceDistribution distribution);
+
+// Matches terrain.png layout: row-major, top-left to bottom-right.
+enum RegionTerrainType : unsigned char
+{
+    RTT_GRASS = 0,
+    RTT_BEACH,
+    RTT_SWAMP,
+    RTT_MARKED_PATH,
+    RTT_WATER,
+    RTT_LAVA,
+    RTT_FARM,
+    RTT_STONE,
+
+    RTT_LASTTERRAINTYPE
+};
+
+struct CampaignSetup
+{
+    unsigned int m_Seed = 0;
+    Difficulty m_Difficulty = Difficulty::Baron;
+    int m_EnemyCount = 4;
+    BattleMode m_BattleMode = BattleMode::OnMap;
+    ResourceDistribution m_ResourceDistribution = ResourceDistribution::Balanced;
+    MapSize m_MapSize = MapSize::Medium;
+    int m_RegionColumns = 4;
+    int m_RegionRows = 4;
+};
+
+void ClampCampaignSetup(CampaignSetup& setup);
+
+struct RegionHeightfield
+{
+    bool m_Generated = false;
+    unsigned int m_Seed = 0;
+    std::vector<float> m_Heights;
+    std::vector<unsigned char> m_TerrainTypes;
+
+    void Clear();
+
+    float GetHeight(int x, int y) const;
+    float SampleHeight(float x, float z) const;
+    void SetHeight(int x, int y, float height);
+    unsigned char GetTerrainType(int x, int y) const;
+    void SetTerrainType(int x, int y, unsigned char type);
+};
+
+struct RegionData
+{
+    int m_Id = -1;
+    int m_MapX = 0;
+    int m_MapY = 0;
+    int m_OwnerId = -1;
+    int m_Income = 0;
+    bool m_HasCastle = false;
+    unsigned int m_HeightfieldSeed = 0;
+    RegionHeightfield m_Heightfield;
+};
+
+class GameDatabase
+{
+public:
+    static constexpr const char* SAVE_MAGIC = "SFRV";
+    static constexpr int SAVE_VERSION = 8;
+
+    CampaignSetup m_Setup;
+    int m_Turn = 0;
+    int m_ActiveRegionId = -1;
+    std::vector<Player> m_Players;
+    std::vector<RegionData> m_Regions;
+
+    void Clear();
+    void InitNewCampaign(const CampaignSetup& setup);
+    void SyncPlayersFromOverworld(const class OverworldMap& map, bool resetAssets);
+    void AdvanceTurn(class OverworldMap& map);
+
+    RegionData* GetRegion(int regionId);
+    const RegionData* GetRegion(int regionId) const;
+    RegionData* GetRegionAtMapPos(int mapX, int mapY);
+    const RegionData* GetRegionAtMapPos(int mapX, int mapY) const;
+
+    RegionHeightfield* EnsureRegionHeightfield(int regionId);
+    void RegenerateRegionHeightfield(int regionId);
+    void SetActiveRegion(int regionId);
+    RegionData* GetActiveRegion();
+    const RegionData* GetActiveRegion() const;
+
+    bool SaveCampaign(const std::string& path) const;
+    bool LoadCampaign(const std::string& path);
+
+private:
+    void GenerateOverworldRegions();
+    void GenerateRegionHeightfield(RegionData& region);
+};
+
+extern GameDatabase g_GameDatabase;
+
+#endif

@@ -1,0 +1,1372 @@
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <iosfwd>
+#include <memory>
+#include <queue>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "../Geist/Source/Globals.h"
+#include "../Geist/Source/IO.h"
+#include "../Geist/Source/Logging.h"
+
+#include "GameGlobals.h"
+#include "OverworldMap.h"
+#include "PlayerTasksConfig.h"
+
+#include "Engine.h"
+#include "raylib.h"
+#include "rlgl.h"
+
+using namespace std;
+
+GameDatabase g_GameDatabase;
+
+const char* MapSizeName(MapSize size)
+{
+    switch (size)
+    {
+    case MapSize::Small:
+        return "Small";
+    case MapSize::Medium:
+        return "Medium";
+    case MapSize::Large:
+        return "Large";
+    case MapSize::Huge:
+        return "Huge";
+    default:
+        return "Unknown";
+    }
+}
+
+int MapSizeRegionCount(MapSize size)
+{
+    switch (size)
+    {
+    case MapSize::Small:
+        return 24;
+    case MapSize::Medium:
+        return 35;
+    case MapSize::Large:
+        return 64;
+    case MapSize::Huge:
+        return 80;
+    default:
+        return 35;
+    }
+}
+
+int MapSizeStartingRegions(MapSize size)
+{
+    switch (size)
+    {
+    case MapSize::Small:
+        return 1;
+    case MapSize::Medium:
+        return 2;
+    case MapSize::Large:
+        return 3;
+    case MapSize::Huge:
+        return 4;
+    default:
+        return 2;
+    }
+}
+
+const char* DifficultyName(Difficulty difficulty)
+{
+    switch (difficulty)
+    {
+    case Difficulty::Squire:
+        return "Squire";
+    case Difficulty::Baron:
+        return "Baron";
+    case Difficulty::Viscount:
+        return "Viscount";
+    case Difficulty::Marquis:
+        return "Marquis";
+    case Difficulty::King:
+        return "King";
+    default:
+        return "Unknown";
+    }
+}
+
+const char* BattleModeName(BattleMode mode)
+{
+    switch (mode)
+    {
+    case BattleMode::Automatic:
+        return "Automatic";
+    case BattleMode::OnMap:
+        return "On Map";
+    default:
+        return "Unknown";
+    }
+}
+
+const char* ResourceDistributionName(ResourceDistribution distribution)
+{
+    switch (distribution)
+    {
+    case ResourceDistribution::Clumped:
+        return "Clumped";
+    case ResourceDistribution::Random:
+        return "Random";
+    case ResourceDistribution::Balanced:
+        return "Balanced";
+    default:
+        return "Unknown";
+    }
+}
+
+void ClampCampaignSetup(CampaignSetup& setup)
+{
+    const int difficultyValue = static_cast<int>(setup.m_Difficulty);
+    if (difficultyValue < 0 || difficultyValue >= kDifficultyCount)
+    {
+        setup.m_Difficulty = Difficulty::Baron;
+    }
+
+    setup.m_EnemyCount = std::clamp(setup.m_EnemyCount, kMinOpponents, kMaxOpponents);
+
+    const int mapSizeValue = static_cast<int>(setup.m_MapSize);
+    if (mapSizeValue < static_cast<int>(MapSize::Small) || mapSizeValue > static_cast<int>(MapSize::Huge))
+    {
+        setup.m_MapSize = MapSize::Medium;
+    }
+}
+
+namespace
+{
+    void SerializePlayer(ostream& stream, const Player& player)
+    {
+        IO::Serialize(stream, player.m_Id);
+        IO::Serialize(stream, player.m_IsHuman);
+        IO::Serialize(stream, player.m_Food);
+        IO::Serialize(stream, player.m_Iron);
+        IO::Serialize(stream, player.m_Gold);
+        IO::Serialize(stream, player.m_Wood);
+        IO::Serialize(stream, player.m_FoodRegions);
+        IO::Serialize(stream, player.m_IronRegions);
+        IO::Serialize(stream, player.m_GoldRegions);
+        IO::Serialize(stream, player.m_WoodRegions);
+        IO::Serialize(stream, player.m_TotalRegions);
+        IO::Serialize(stream, player.m_Castles);
+        IO::Serialize(stream, player.m_Swordsmen);
+        IO::Serialize(stream, player.m_Archers);
+        IO::Serialize(stream, player.m_Knights);
+        IO::Serialize(stream, player.m_Catapults);
+        IO::Serialize(stream, player.m_SiegeTowers);
+        IO::Serialize(stream, player.m_Happiness);
+
+        const unsigned int relationCount = static_cast<unsigned int>(player.m_Relations.size());
+        IO::Serialize(stream, relationCount);
+        for (int relation : player.m_Relations)
+        {
+            IO::Serialize(stream, relation);
+        }
+
+        const unsigned int activeTaskCount = static_cast<unsigned int>(player.m_ActiveTasks.size());
+        IO::Serialize(stream, activeTaskCount);
+        for (const auto& activeTask : player.m_ActiveTasks)
+        {
+            IO::Serialize(stream, activeTask.first);
+            IO::Serialize(stream, activeTask.second);
+        }
+    }
+
+    void DeserializePlayer(istream& stream, Player& player)
+    {
+        IO::Serialize(stream, player.m_Id);
+        IO::Serialize(stream, player.m_IsHuman);
+        IO::Serialize(stream, player.m_Food);
+        IO::Serialize(stream, player.m_Iron);
+        IO::Serialize(stream, player.m_Gold);
+        IO::Serialize(stream, player.m_Wood);
+        IO::Serialize(stream, player.m_FoodRegions);
+        IO::Serialize(stream, player.m_IronRegions);
+        IO::Serialize(stream, player.m_GoldRegions);
+        IO::Serialize(stream, player.m_WoodRegions);
+        IO::Serialize(stream, player.m_TotalRegions);
+        IO::Serialize(stream, player.m_Castles);
+        IO::Serialize(stream, player.m_Swordsmen);
+        IO::Serialize(stream, player.m_Archers);
+        IO::Serialize(stream, player.m_Knights);
+        IO::Serialize(stream, player.m_Catapults);
+        IO::Serialize(stream, player.m_SiegeTowers);
+        IO::Serialize(stream, player.m_Happiness);
+
+        unsigned int relationCount = 0;
+        IO::Serialize(stream, relationCount);
+        player.m_Relations.resize(relationCount);
+        for (unsigned int i = 0; i < relationCount; ++i)
+        {
+            IO::Serialize(stream, player.m_Relations[i]);
+        }
+
+        unsigned int activeTaskCount = 0;
+        IO::Serialize(stream, activeTaskCount);
+        player.m_ActiveTasks.clear();
+        player.m_ActiveTasks.reserve(activeTaskCount);
+        for (unsigned int taskIndex = 0; taskIndex < activeTaskCount; ++taskIndex)
+        {
+            std::string taskId;
+            int taskCount = 0;
+            IO::Serialize(stream, taskId);
+            IO::Serialize(stream, taskCount);
+            if (!taskId.empty() && taskCount > 0)
+            {
+                player.m_ActiveTasks.emplace_back(taskId, taskCount);
+            }
+        }
+    }
+
+    void PreparePixelFont(Font& font)
+    {
+        if (font.texture.id == 0)
+        {
+            return;
+        }
+
+        SetTextureFilter(font.texture, TEXTURE_FILTER_POINT);
+    }
+
+    void DrawGameText(Font& font, const char* text, Vector2 position, float fontSize, int spacing, Color color)
+    {
+        rlDrawRenderBatchActive();
+        SetTextureFilter(font.texture, TEXTURE_FILTER_POINT);
+        DrawTextEx(font, text, position, fontSize, spacing, color);
+    }
+}
+
+void InitGameFonts()
+{
+    g_font = make_shared<Font>(LoadFontEx("Fonts/softsquare.ttf", FONT_TEXTURE_LOAD_SIZE, nullptr, 0));
+    PreparePixelFont(*g_font);
+
+    g_smallFont = make_shared<Font>(LoadFontEx("Fonts/littleleague.ttf", SMALL_FONT_TEXTURE_LOAD_SIZE, nullptr, 0));
+    PreparePixelFont(*g_smallFont);
+}
+
+void ShutdownGameFonts()
+{
+    if (g_font)
+    {
+        UnloadFont(*g_font);
+        g_font.reset();
+    }
+
+    if (g_smallFont)
+    {
+        UnloadFont(*g_smallFont);
+        g_smallFont.reset();
+    }
+}
+
+namespace
+{
+    unsigned int DeriveRegionSeed(unsigned int campaignSeed, int regionId)
+    {
+        return campaignSeed ^ static_cast<unsigned int>(regionId * 2654435761u);
+    }
+
+    void ResolveMapDimensions(CampaignSetup& setup)
+    {
+        switch (setup.m_MapSize)
+        {
+        case MapSize::Small:
+            setup.m_RegionColumns = 3;
+            setup.m_RegionRows = 3;
+            break;
+        case MapSize::Large:
+            setup.m_RegionColumns = 6;
+            setup.m_RegionRows = 6;
+            break;
+        case MapSize::Huge:
+            setup.m_RegionColumns = 8;
+            setup.m_RegionRows = 8;
+            break;
+        case MapSize::Medium:
+        default:
+            setup.m_RegionColumns = 4;
+            setup.m_RegionRows = 4;
+            break;
+        }
+    }
+
+    void SerializeVector(std::istream& stream, std::vector<float>& data)
+    {
+        unsigned int count = 0;
+        IO::Serialize(stream, count);
+        data.resize(count);
+        for (unsigned int i = 0; i < count; ++i)
+        {
+            IO::Serialize(stream, data[i]);
+        }
+    }
+
+    void SerializeVector(std::ostream& stream, const std::vector<float>& data)
+    {
+        unsigned int count = static_cast<unsigned int>(data.size());
+        IO::Serialize(stream, count);
+        for (unsigned int i = 0; i < count; ++i)
+        {
+            IO::Serialize(stream, data[i]);
+        }
+    }
+
+    void SerializeVector(std::istream& stream, std::vector<unsigned char>& data)
+    {
+        unsigned int count = 0;
+        IO::Serialize(stream, count);
+        data.resize(count);
+        for (unsigned int i = 0; i < count; ++i)
+        {
+            IO::Serialize(stream, data[i]);
+        }
+    }
+
+    void SerializeVector(std::ostream& stream, const std::vector<unsigned char>& data)
+    {
+        unsigned int count = static_cast<unsigned int>(data.size());
+        IO::Serialize(stream, count);
+        for (unsigned int i = 0; i < count; ++i)
+        {
+            IO::Serialize(stream, data[i]);
+        }
+    }
+
+    void SerializeHeightfield(std::istream& stream, RegionHeightfield& heightfield)
+    {
+        IO::Serialize(stream, heightfield.m_Generated);
+        IO::Serialize(stream, heightfield.m_Seed);
+        if (heightfield.m_Generated)
+        {
+            SerializeVector(stream, heightfield.m_Heights);
+            SerializeVector(stream, heightfield.m_TerrainTypes);
+        }
+        else
+        {
+            heightfield.m_Heights.clear();
+            heightfield.m_TerrainTypes.clear();
+        }
+    }
+
+    void SerializeHeightfield(std::ostream& stream, const RegionHeightfield& heightfield)
+    {
+        IO::Serialize(stream, heightfield.m_Generated);
+        IO::Serialize(stream, heightfield.m_Seed);
+        if (heightfield.m_Generated)
+        {
+            SerializeVector(stream, heightfield.m_Heights);
+            SerializeVector(stream, heightfield.m_TerrainTypes);
+        }
+    }
+
+    constexpr float kBattlefieldBaseHeight = 2.2f;
+    constexpr float kMaxTerrainPeakHeight = 7.5f;
+
+    void AddSmoothHill(RegionHeightfield& heightfield, RNG& rng, bool rollingHill = false)
+    {
+        const float radius = rollingHill
+            ? static_cast<float>(rng.RandomRange(7, 12))
+            : static_cast<float>(rng.RandomRange(11, 20));
+        const float peakHeight = rollingHill
+            ? static_cast<float>(rng.RandomRange(8, 18)) / 10.0f
+            : static_cast<float>(rng.RandomRange(22, 48)) / 10.0f;
+        const int hillMargin = REGION_CELLS / 8;
+        const int centerX = rng.RandomRange(hillMargin, REGION_CELLS - hillMargin);
+        const int centerY = rng.RandomRange(hillMargin, REGION_CELLS - hillMargin);
+
+        for (int y = 0; y < REGION_VERTICES; ++y)
+        {
+            for (int x = 0; x < REGION_VERTICES; ++x)
+            {
+                const float dx = (static_cast<float>(x) - static_cast<float>(centerX)) / radius;
+                const float dy = (static_cast<float>(y) - static_cast<float>(centerY)) / radius;
+                const float distSq = dx * dx + dy * dy;
+                if (distSq > 1.0f)
+                {
+                    continue;
+                }
+
+                const float falloff = 1.0f - distSq;
+                const float bump = peakHeight * falloff * falloff;
+                heightfield.SetHeight(x, y, heightfield.GetHeight(x, y) + bump);
+            }
+        }
+    }
+
+    void SmoothHeightfield(RegionHeightfield& heightfield, int passes)
+    {
+        std::vector<float> scratch(static_cast<size_t>(REGION_VERTICES * REGION_VERTICES), 0.0f);
+
+        for (int pass = 0; pass < passes; ++pass)
+        {
+            for (int y = 0; y < REGION_VERTICES; ++y)
+            {
+                for (int x = 0; x < REGION_VERTICES; ++x)
+                {
+                    float sum = 0.0f;
+                    int count = 0;
+                    for (int offsetY = -1; offsetY <= 1; ++offsetY)
+                    {
+                        for (int offsetX = -1; offsetX <= 1; ++offsetX)
+                        {
+                            sum += heightfield.GetHeight(x + offsetX, y + offsetY);
+                            ++count;
+                        }
+                    }
+
+                    scratch[static_cast<size_t>(y * REGION_VERTICES + x)] = sum / static_cast<float>(count);
+                }
+            }
+
+            heightfield.m_Heights = scratch;
+        }
+    }
+
+    void DepressCircularLowland(RegionHeightfield& heightfield, float centerX, float centerY, float radius, float depth)
+    {
+        for (int y = 0; y < REGION_VERTICES; ++y)
+        {
+            for (int x = 0; x < REGION_VERTICES; ++x)
+            {
+                const float dx = (static_cast<float>(x) - centerX) / radius;
+                const float dy = (static_cast<float>(y) - centerY) / radius;
+                const float distSq = dx * dx + dy * dy;
+                if (distSq > 1.0f)
+                {
+                    continue;
+                }
+
+                const float falloff = 1.0f - distSq;
+                const float depression = depth * falloff * falloff;
+                float value = heightfield.GetHeight(x, y) - depression;
+                if (value < 0.0f)
+                {
+                    value = 0.0f;
+                }
+                heightfield.SetHeight(x, y, value);
+            }
+        }
+    }
+
+    void AddLowlandFeature(RegionHeightfield& heightfield, RNG& rng)
+    {
+        const int quadrant = rng.Random(4);
+        const int margin = REGION_CELLS / 11;
+        const int innerMargin = REGION_CELLS / 4;
+        int centerX = REGION_CELLS / 2;
+        int centerY = REGION_CELLS / 2;
+
+        switch (quadrant)
+        {
+        case 0:
+            centerX = rng.RandomRange(margin, innerMargin);
+            centerY = rng.RandomRange(margin, innerMargin);
+            break;
+        case 1:
+            centerX = rng.RandomRange(REGION_CELLS - innerMargin, REGION_CELLS - margin);
+            centerY = rng.RandomRange(margin, innerMargin);
+            break;
+        case 2:
+            centerX = rng.RandomRange(REGION_CELLS - innerMargin, REGION_CELLS - margin);
+            centerY = rng.RandomRange(REGION_CELLS - innerMargin, REGION_CELLS - margin);
+            break;
+        case 3:
+        default:
+            centerX = rng.RandomRange(margin, innerMargin);
+            centerY = rng.RandomRange(REGION_CELLS - innerMargin, REGION_CELLS - margin);
+            break;
+        }
+
+        const bool swampOnly = rng.Random(3) == 0;
+        const float radius = swampOnly
+            ? static_cast<float>(rng.RandomRange(4, 6))
+            : static_cast<float>(rng.RandomRange(3, 5));
+        const float depth = swampOnly
+            ? static_cast<float>(rng.RandomRange(10, 16)) / 10.0f
+            : static_cast<float>(rng.RandomRange(18, 28)) / 10.0f;
+
+        DepressCircularLowland(
+            heightfield,
+            static_cast<float>(centerX),
+            static_cast<float>(centerY),
+            radius,
+            depth);
+    }
+
+    void ApplyBattlefieldBorderConstraints(RegionHeightfield& heightfield)
+    {
+        for (int x = 0; x < REGION_VERTICES; ++x)
+        {
+            for (int y = 0; y < REGION_VERTICES; ++y)
+            {
+                if (x == 0 || x == REGION_CELLS || y == 0 || y == REGION_CELLS)
+                {
+                    heightfield.SetHeight(x, y, 0.0f);
+                    continue;
+                }
+
+                if (x == 1 || x == REGION_CELLS - 1 || y == 1 || y == REGION_CELLS - 1)
+                {
+                    float edgeHeight = heightfield.GetHeight(x, y);
+                    if (edgeHeight < 1.0f)
+                    {
+                        edgeHeight = 1.0f;
+                    }
+                    if (edgeHeight > 2.4f)
+                    {
+                        edgeHeight = 2.4f;
+                    }
+                    heightfield.SetHeight(x, y, edgeHeight);
+                }
+            }
+        }
+    }
+
+    bool IsWaterCell(const RegionHeightfield& heightfield, int cellX, int cellY)
+    {
+        if (cellX < 0 || cellY < 0 || cellX >= REGION_CELLS || cellY >= REGION_CELLS)
+        {
+            return true;
+        }
+
+        return heightfield.GetTerrainType(cellX, cellY) == RTT_WATER;
+    }
+
+    bool CanTraverseBetweenEdges(const RegionHeightfield& heightfield, bool horizontal)
+    {
+        std::vector<unsigned char> visited(static_cast<size_t>(REGION_CELLS * REGION_CELLS), 0);
+        std::queue<std::pair<int, int>> open;
+
+        const int edgeProbeStart = REGION_CELLS / 32;
+        const int edgeProbeEnd = REGION_CELLS / 8;
+
+        if (horizontal)
+        {
+            const int row = REGION_CELLS / 2;
+            for (int x = edgeProbeStart; x < edgeProbeEnd; ++x)
+            {
+                if (!IsWaterCell(heightfield, x, row))
+                {
+                    open.emplace(x, row);
+                    visited[static_cast<size_t>(row * REGION_CELLS + x)] = 1;
+                }
+            }
+        }
+        else
+        {
+            const int column = REGION_CELLS / 2;
+            for (int y = edgeProbeStart; y < edgeProbeEnd; ++y)
+            {
+                if (!IsWaterCell(heightfield, column, y))
+                {
+                    open.emplace(column, y);
+                    visited[static_cast<size_t>(y * REGION_CELLS + column)] = 1;
+                }
+            }
+        }
+
+        while (!open.empty())
+        {
+            const auto [cellX, cellY] = open.front();
+            open.pop();
+
+            if (horizontal)
+            {
+                if (cellX >= REGION_CELLS - edgeProbeEnd)
+                {
+                    return true;
+                }
+            }
+            else if (cellY >= REGION_CELLS - edgeProbeEnd)
+            {
+                return true;
+            }
+
+            static constexpr int kNeighbors[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+            for (const auto& offset : kNeighbors)
+            {
+                const int nextX = cellX + offset[0];
+                const int nextY = cellY + offset[1];
+                if (nextX < 0 || nextY < 0 || nextX >= REGION_CELLS || nextY >= REGION_CELLS)
+                {
+                    continue;
+                }
+
+                const size_t index = static_cast<size_t>(nextY * REGION_CELLS + nextX);
+                if (visited[index] != 0 || IsWaterCell(heightfield, nextX, nextY))
+                {
+                    continue;
+                }
+
+                visited[index] = 1;
+                open.emplace(nextX, nextY);
+            }
+        }
+
+        return false;
+    }
+
+    void FillWaterCell(RegionHeightfield& heightfield, int cellX, int cellY)
+    {
+        heightfield.SetTerrainType(cellX, cellY, RTT_GRASS);
+        const float restoredHeight = kBattlefieldBaseHeight;
+        heightfield.SetHeight(cellX, cellY, restoredHeight);
+        heightfield.SetHeight(cellX + 1, cellY, restoredHeight);
+        heightfield.SetHeight(cellX, cellY + 1, restoredHeight);
+        heightfield.SetHeight(cellX + 1, cellY + 1, restoredHeight);
+    }
+
+    void RemoveBisectingWater(RegionHeightfield& heightfield)
+    {
+        for (int attempt = 0; attempt < 48; ++attempt)
+        {
+            const bool horizontalPassable = CanTraverseBetweenEdges(heightfield, true);
+            const bool verticalPassable = CanTraverseBetweenEdges(heightfield, false);
+            if (horizontalPassable && verticalPassable)
+            {
+                return;
+            }
+
+            int bestCellX = -1;
+            int bestCellY = -1;
+            int bestScore = -1;
+            for (int cellY = 1; cellY < REGION_CELLS - 1; ++cellY)
+            {
+                for (int cellX = 1; cellX < REGION_CELLS - 1; ++cellX)
+                {
+                    if (!IsWaterCell(heightfield, cellX, cellY))
+                    {
+                        continue;
+                    }
+
+                    int landNeighbors = 0;
+                    for (int offsetY = -1; offsetY <= 1; ++offsetY)
+                    {
+                        for (int offsetX = -1; offsetX <= 1; ++offsetX)
+                        {
+                            if (offsetX == 0 && offsetY == 0)
+                            {
+                                continue;
+                            }
+
+                            if (!IsWaterCell(heightfield, cellX + offsetX, cellY + offsetY))
+                            {
+                                ++landNeighbors;
+                            }
+                        }
+                    }
+
+                    if (landNeighbors > bestScore)
+                    {
+                        bestScore = landNeighbors;
+                        bestCellX = cellX;
+                        bestCellY = cellY;
+                    }
+                }
+            }
+
+            if (bestCellX < 0)
+            {
+                return;
+            }
+
+            FillWaterCell(heightfield, bestCellX, bestCellY);
+        }
+    }
+
+    void ClassifyTerrainFromHeights(RegionHeightfield& heightfield)
+    {
+        for (int x = 0; x < REGION_CELLS; ++x)
+        {
+            for (int y = 0; y < REGION_CELLS; ++y)
+            {
+                const float h00 = heightfield.GetHeight(x, y);
+                const float h10 = heightfield.GetHeight(x + 1, y);
+                const float h01 = heightfield.GetHeight(x, y + 1);
+                const float h11 = heightfield.GetHeight(x + 1, y + 1);
+                const float avg = (h00 + h10 + h01 + h11) * 0.25f;
+
+                unsigned char terrainType = RTT_GRASS;
+                if (avg <= 0.12f)
+                {
+                    terrainType = RTT_WATER;
+                }
+                else if (avg <= 0.55f)
+                {
+                    terrainType = RTT_BEACH;
+                }
+                else if (avg <= 1.55f)
+                {
+                    terrainType = RTT_SWAMP;
+                }
+                else if (avg >= 6.0f)
+                {
+                    terrainType = RTT_STONE;
+                }
+
+                heightfield.SetTerrainType(x, y, terrainType);
+            }
+        }
+    }
+}
+
+void DrawOutlinedText(std::shared_ptr<Font> font, const std::string& text, Vector2 position, float fontSize, int spacing, Color color)
+{
+	if (!font)
+	{
+		return;
+	}
+
+	const int x = static_cast<int>(floorf(position.x + 0.5f));
+	const int y = static_cast<int>(floorf(position.y + 0.5f));
+	const Color outline = Color{ 0, 0, 0, color.a };
+
+	DrawGameText(*font, text.c_str(), Vector2{ static_cast<float>(x - 1), static_cast<float>(y) }, fontSize, spacing, outline);
+	DrawGameText(*font, text.c_str(), Vector2{ static_cast<float>(x + 1), static_cast<float>(y) }, fontSize, spacing, outline);
+	DrawGameText(*font, text.c_str(), Vector2{ static_cast<float>(x), static_cast<float>(y - 1) }, fontSize, spacing, outline);
+	DrawGameText(*font, text.c_str(), Vector2{ static_cast<float>(x), static_cast<float>(y + 1) }, fontSize, spacing, outline);
+	DrawGameText(*font, text.c_str(), Vector2{ static_cast<float>(x), static_cast<float>(y) }, fontSize, spacing, color);
+}
+
+void DrawParagraph(std::shared_ptr<Font> font, const std::string& text, Vector2 position, float maxwidth, float fontSize, int spacing, Color color, bool outlined)
+{
+	std::istringstream iss(text);
+	std::string word;
+	std::vector<std::string> lines;
+	float lineWidth = 0;
+
+	string rawline;
+	string line;
+	while (getline(iss, rawline))
+	{
+		std::stringstream lineStream(rawline);
+		while (lineStream >> word)
+		{
+			int currentLineWidth = MeasureTextEx(*font, (line + word).c_str(), fontSize, spacing).x;
+			if (currentLineWidth > maxwidth)
+			{
+				lines.push_back(line);
+				line.clear();
+				line += word + " ";
+			}
+			else
+			{
+				line += word + " ";
+			}
+		}
+
+		lines.push_back(line);
+
+		line.clear();
+	}
+
+	auto it = lines.begin();
+	float y = position.y;
+	while (it != lines.end())
+	{
+		if (outlined)
+		{
+			DrawOutlinedText(font, (*it).c_str(), Vector2{ position.x, y }, fontSize, spacing, color);
+		}
+		else
+		{
+			DrawTextEx(*font, (*it).c_str(), Vector2{ position.x, y }, fontSize, spacing, color);
+		}
+		y += fontSize * 1.2f;
+		++it;
+	}
+}
+
+std::vector<ConsoleString> g_ConsoleStrings;
+
+void DrawConsole()
+{
+	int counter = 0;
+	vector<ConsoleString>::iterator node = g_ConsoleStrings.begin();
+	float shadowOffset = 1;
+	if (shadowOffset < 1)
+	{
+		shadowOffset = 1;
+	}
+	for (node; node != g_ConsoleStrings.end(); ++node)
+	{
+		float elapsed = GetTime() - (*node).m_StartTime;
+		if (elapsed > 9)
+		{
+			float alpha = float(9 - elapsed);
+			if (alpha == 1.0f)
+			{
+				alpha = 0;
+			}
+			(*node).m_Color.a = alpha * 255;
+		}
+
+		if (elapsed < 10)
+		{
+			DrawOutlinedText(g_smallFont, (*node).m_String.c_str(), Vector2{ 0, float(counter * (g_smallFontDrawSize + 2)) }, g_smallFontDrawSize, 1, (*node).m_Color);
+
+		}
+		++counter;
+	}
+
+	node = g_ConsoleStrings.begin();
+	for (node; node != g_ConsoleStrings.end();)
+	{
+		if (GetTime() - (*node).m_StartTime > 10)
+		{
+			node = g_ConsoleStrings.erase(node);
+		}
+		else
+		{
+			++node;
+		}
+	}
+}
+
+void DrawPerfCounter(Font* font, int loc)
+{
+	int vpos = 0;
+	int hpos = 0;
+	int width = g_Engine->m_RenderWidth * .20f;
+	int height = g_Engine->m_RenderHeight * .20f;
+	switch (loc)
+	{
+	case 0: // Bottom-left
+		hpos = 0;
+		vpos = g_Engine->m_RenderHeight - height;
+		break;
+	case 1: // Top-left
+		hpos = 0;
+		vpos = 0;
+		break;
+	case 2: // Bottom-right
+		hpos = g_Engine->m_RenderWidth - width;
+		vpos = g_Engine->m_RenderHeight - height;
+		break;
+	case 3: // Top-right
+		hpos = g_Engine->m_RenderWidth - width;
+		vpos = 0;
+		break;
+	}
+	DrawRectangle(hpos, vpos, width, height, BLACK);
+	DrawRectangleLines(hpos, vpos, width, height, BLUE);
+
+	string perf_temp = to_string(int(1.0f / GetFrameTime())) + " fps (" + to_string(int(GetFrameTime() * 1000.0f)) + " mspf)";
+	DrawTextEx(*font, perf_temp.c_str(), {hpos + (width * .05f), vpos + height - (font->baseSize * 1.01f)}, font->baseSize, 1, WHITE);
+	// if (font)
+	// {
+	// 	DrawTextEx(*font, perf_temp.c_str(), {hpos + (width * .05f), vpos + height - (font->baseSize * 1.01f)}, font->baseSize, 1, WHITE);
+	// }
+	DrawTextEx(*font, "Draw", {hpos + (width * .05f), g_Engine->m_RenderHeight * .95f}, font->baseSize, 1, GREEN);
+	DrawTextEx(*font, "Update", {hpos + (width * .3f), g_Engine->m_RenderHeight * .95f}, font->baseSize, 1,  YELLOW);
+	DrawTextEx(*font, "Network", {hpos + (width * .65f), g_Engine->m_RenderHeight * .95f}, font->baseSize, 1, BLUE);
+	int perf_i;
+	for (perf_i = 0; perf_i < 50 - 1; perf_i++)
+	{
+		int h = std::max(1, int(g_Engine->m_UpdateFrames[perf_i] * 1000));
+		int h2 = std::max(1, int(g_Engine->m_DrawFrames[perf_i] * 1000));
+		DrawRectangle(hpos + 4 + (perf_i * 2), int(g_Engine->m_RenderHeight * .94f) - h, 2, h, GREEN);
+		DrawRectangle(hpos + 4 + (perf_i * 2), int(g_Engine->m_RenderHeight * .94f) - (h + h2), 2, h2, YELLOW);
+	}
+}
+
+void RegionHeightfield::Clear()
+{
+    m_Generated = false;
+    m_Seed = 0;
+    m_Heights.clear();
+    m_TerrainTypes.clear();
+}
+
+float RegionHeightfield::GetHeight(int x, int y) const
+{
+    if (x < 0 || x >= REGION_VERTICES || y < 0 || y >= REGION_VERTICES)
+    {
+        return 0.0f;
+    }
+
+    return m_Heights[static_cast<size_t>(y * REGION_VERTICES + x)];
+}
+
+float RegionHeightfield::SampleHeight(float x, float z) const
+{
+    if (m_Heights.empty() || x < 0.0f || z < 0.0f || x > REGION_CELLS || z > REGION_CELLS)
+    {
+        return 0.0f;
+    }
+
+    int cellX = static_cast<int>(x);
+    int cellZ = static_cast<int>(z);
+    if (cellX >= REGION_CELLS)
+    {
+        cellX = REGION_CELLS - 1;
+    }
+    if (cellZ >= REGION_CELLS)
+    {
+        cellZ = REGION_CELLS - 1;
+    }
+
+    const float fracX = x - static_cast<float>(cellX);
+    const float fracZ = z - static_cast<float>(cellZ);
+
+    const float h00 = GetHeight(cellX, cellZ);
+    const float h10 = GetHeight(cellX + 1, cellZ);
+    const float h01 = GetHeight(cellX, cellZ + 1);
+    const float h11 = GetHeight(cellX + 1, cellZ + 1);
+
+    const float alongX0 = h00 + (h10 - h00) * fracX;
+    const float alongX1 = h01 + (h11 - h01) * fracX;
+    return alongX0 + (alongX1 - alongX0) * fracZ;
+}
+
+void RegionHeightfield::SetHeight(int x, int y, float height)
+{
+    if (x < 0 || x >= REGION_VERTICES || y < 0 || y >= REGION_VERTICES)
+    {
+        return;
+    }
+
+    m_Heights[static_cast<size_t>(y * REGION_VERTICES + x)] = height;
+}
+
+unsigned char RegionHeightfield::GetTerrainType(int x, int y) const
+{
+    if (x < 0 || x >= REGION_CELLS || y < 0 || y >= REGION_CELLS)
+    {
+        return RTT_GRASS;
+    }
+
+    return m_TerrainTypes[static_cast<size_t>(y * REGION_CELLS + x)];
+}
+
+void RegionHeightfield::SetTerrainType(int x, int y, unsigned char type)
+{
+    if (x < 0 || x >= REGION_CELLS || y < 0 || y >= REGION_CELLS)
+    {
+        return;
+    }
+
+    m_TerrainTypes[static_cast<size_t>(y * REGION_CELLS + x)] = type;
+}
+
+void GameDatabase::Clear()
+{
+    m_Setup = CampaignSetup{};
+    m_Turn = 0;
+    m_ActiveRegionId = -1;
+    m_Players.clear();
+    m_Regions.clear();
+}
+
+void GameDatabase::InitNewCampaign(const CampaignSetup& setup)
+{
+    Clear();
+    m_Setup = setup;
+    if (m_Setup.m_Seed == 0)
+    {
+        m_Setup.m_Seed = static_cast<unsigned int>(GetTime() * 1000.0);
+    }
+
+    ResolveMapDimensions(m_Setup);
+    GenerateOverworldRegions();
+}
+
+void GameDatabase::GenerateOverworldRegions()
+{
+    RNG rng;
+    rng.SeedRNG(m_Setup.m_Seed);
+
+    const int playerCount = std::clamp(1 + m_Setup.m_EnemyCount, 1, kMaxCampaignPlayers);
+    InitializeCampaignPlayers(m_Players, playerCount);
+
+    int regionId = 0;
+    for (int mapY = 0; mapY < m_Setup.m_RegionRows; ++mapY)
+    {
+        for (int mapX = 0; mapX < m_Setup.m_RegionColumns; ++mapX)
+        {
+            RegionData region;
+            region.m_Id = regionId++;
+            region.m_MapX = mapX;
+            region.m_MapY = mapY;
+            region.m_HeightfieldSeed = DeriveRegionSeed(m_Setup.m_Seed, region.m_Id);
+            region.m_Income = rng.RandomRange(5, 15);
+            region.m_OwnerId = (mapX == 0 && mapY == 0) ? 0 : -1;
+            m_Regions.push_back(region);
+        }
+    }
+}
+
+RegionData* GameDatabase::GetRegion(int regionId)
+{
+    for (RegionData& region : m_Regions)
+    {
+        if (region.m_Id == regionId)
+        {
+            return &region;
+        }
+    }
+
+    return nullptr;
+}
+
+const RegionData* GameDatabase::GetRegion(int regionId) const
+{
+    for (const RegionData& region : m_Regions)
+    {
+        if (region.m_Id == regionId)
+        {
+            return &region;
+        }
+    }
+
+    return nullptr;
+}
+
+RegionData* GameDatabase::GetRegionAtMapPos(int mapX, int mapY)
+{
+    for (RegionData& region : m_Regions)
+    {
+        if (region.m_MapX == mapX && region.m_MapY == mapY)
+        {
+            return &region;
+        }
+    }
+
+    return nullptr;
+}
+
+const RegionData* GameDatabase::GetRegionAtMapPos(int mapX, int mapY) const
+{
+    for (const RegionData& region : m_Regions)
+    {
+        if (region.m_MapX == mapX && region.m_MapY == mapY)
+        {
+            return &region;
+        }
+    }
+
+    return nullptr;
+}
+
+void GameDatabase::GenerateRegionHeightfield(RegionData& region)
+{
+    RegionHeightfield& heightfield = region.m_Heightfield;
+    if (heightfield.m_Generated)
+    {
+        return;
+    }
+
+    heightfield.Clear();
+    heightfield.m_Seed = region.m_HeightfieldSeed;
+    heightfield.m_Heights.assign(static_cast<size_t>(REGION_VERTICES * REGION_VERTICES), kBattlefieldBaseHeight);
+    heightfield.m_TerrainTypes.assign(static_cast<size_t>(REGION_CELLS * REGION_CELLS), RTT_GRASS);
+
+    RNG rng;
+    rng.SeedRNG(heightfield.m_Seed);
+
+    const int hillCount = rng.RandomRange(12, 18);
+    for (int i = 0; i < hillCount; ++i)
+    {
+        AddSmoothHill(heightfield, rng, false);
+    }
+
+    const int rollingHillCount = rng.RandomRange(3, 6);
+    for (int i = 0; i < rollingHillCount; ++i)
+    {
+        AddSmoothHill(heightfield, rng, true);
+    }
+
+    SmoothHeightfield(heightfield, 2);
+
+    ApplyBattlefieldBorderConstraints(heightfield);
+
+    const int lowlandFeatureCount = rng.RandomRange(1, 3);
+    for (int i = 0; i < lowlandFeatureCount; ++i)
+    {
+        if (rng.Random(5) == 0)
+        {
+            continue;
+        }
+
+        AddLowlandFeature(heightfield, rng);
+    }
+
+    float highestHeight = kBattlefieldBaseHeight;
+    for (int x = 0; x < REGION_VERTICES; ++x)
+    {
+        for (int y = 0; y < REGION_VERTICES; ++y)
+        {
+            highestHeight = std::max(highestHeight, heightfield.GetHeight(x, y));
+        }
+    }
+
+    if (highestHeight > kMaxTerrainPeakHeight)
+    {
+        const float scalar = kMaxTerrainPeakHeight / highestHeight;
+        for (int x = 0; x < REGION_VERTICES; ++x)
+        {
+            for (int y = 0; y < REGION_VERTICES; ++y)
+            {
+                const float scaledHeight = kBattlefieldBaseHeight
+                    + (heightfield.GetHeight(x, y) - kBattlefieldBaseHeight) * scalar;
+                heightfield.SetHeight(x, y, scaledHeight);
+            }
+        }
+    }
+
+    ClassifyTerrainFromHeights(heightfield);
+    RemoveBisectingWater(heightfield);
+    heightfield.m_Generated = true;
+}
+
+RegionHeightfield* GameDatabase::EnsureRegionHeightfield(int regionId)
+{
+    RegionData* region = GetRegion(regionId);
+    if (!region)
+    {
+        return nullptr;
+    }
+
+    GenerateRegionHeightfield(*region);
+    return &region->m_Heightfield;
+}
+
+void GameDatabase::RegenerateRegionHeightfield(int regionId)
+{
+    RegionData* region = GetRegion(regionId);
+    if (!region)
+    {
+        return;
+    }
+
+    region->m_HeightfieldSeed = static_cast<unsigned int>(GetTime() * 1000.0);
+    region->m_Heightfield.Clear();
+    GenerateRegionHeightfield(*region);
+}
+
+void GameDatabase::SetActiveRegion(int regionId)
+{
+    m_ActiveRegionId = regionId;
+}
+
+RegionData* GameDatabase::GetActiveRegion()
+{
+    return GetRegion(m_ActiveRegionId);
+}
+
+const RegionData* GameDatabase::GetActiveRegion() const
+{
+    return GetRegion(m_ActiveRegionId);
+}
+
+void GameDatabase::SyncPlayersFromOverworld(const OverworldMap& map, bool resetAssets)
+{
+    if (m_Players.empty())
+    {
+        const int playerCount = std::clamp(1 + m_Setup.m_EnemyCount, 1, kMaxCampaignPlayers);
+        InitializeCampaignPlayers(m_Players, playerCount);
+    }
+
+    ::SyncPlayersFromOverworld(map, m_Players, resetAssets);
+}
+
+void GameDatabase::AdvanceTurn(OverworldMap& map)
+{
+    if (m_Players.empty())
+    {
+        const int playerCount = std::clamp(1 + m_Setup.m_EnemyCount, 1, kMaxCampaignPlayers);
+        InitializeCampaignPlayers(m_Players, playerCount);
+    }
+
+    CollectTurnIncomeFromRegions(map, m_Players);
+    ProcessCastleConstruction(map, m_Players);
+    for (Player& player : m_Players)
+    {
+        g_PlayerTasksConfig.ApplyMaintenance(player);
+    }
+    ++m_Turn;
+}
+
+bool GameDatabase::SaveCampaign(const std::string& path) const
+{
+    ofstream stream(path, ios::binary);
+    if (!stream)
+    {
+        Log("GameDatabase::SaveCampaign - failed to open " + path);
+        return false;
+    }
+
+    stream.write(SAVE_MAGIC, 4);
+    IO::Serialize(stream, SAVE_VERSION);
+
+    IO::Serialize(stream, m_Setup.m_Seed);
+    IO::Serialize(stream, static_cast<int>(m_Setup.m_Difficulty));
+    IO::Serialize(stream, m_Setup.m_EnemyCount);
+    IO::Serialize(stream, static_cast<int>(m_Setup.m_BattleMode));
+    IO::Serialize(stream, static_cast<int>(m_Setup.m_ResourceDistribution));
+    IO::Serialize(stream, static_cast<int>(m_Setup.m_MapSize));
+    IO::Serialize(stream, m_Setup.m_RegionColumns);
+    IO::Serialize(stream, m_Setup.m_RegionRows);
+
+    IO::Serialize(stream, m_Turn);
+    IO::Serialize(stream, m_ActiveRegionId);
+
+    const unsigned int playerCount = static_cast<unsigned int>(m_Players.size());
+    IO::Serialize(stream, playerCount);
+    for (const Player& player : m_Players)
+    {
+        SerializePlayer(stream, player);
+    }
+
+    const unsigned int regionCount = static_cast<unsigned int>(m_Regions.size());
+    IO::Serialize(stream, regionCount);
+    for (const RegionData& region : m_Regions)
+    {
+        IO::Serialize(stream, region.m_Id);
+        IO::Serialize(stream, region.m_MapX);
+        IO::Serialize(stream, region.m_MapY);
+        IO::Serialize(stream, region.m_OwnerId);
+        IO::Serialize(stream, region.m_Income);
+        IO::Serialize(stream, region.m_HasCastle);
+        IO::Serialize(stream, region.m_HeightfieldSeed);
+        SerializeHeightfield(stream, region.m_Heightfield);
+    }
+
+    unsigned int overworldOverlayCount = 0;
+    if (g_OverworldMap.IsGenerated())
+    {
+        for (const OverworldRegionData& region : g_OverworldMap.GetRegions())
+        {
+            if (!region.m_IsWater)
+            {
+                ++overworldOverlayCount;
+            }
+        }
+    }
+
+    IO::Serialize(stream, overworldOverlayCount);
+    if (g_OverworldMap.IsGenerated())
+    {
+        for (const OverworldRegionData& region : g_OverworldMap.GetRegions())
+        {
+            if (region.m_IsWater)
+            {
+                continue;
+            }
+
+            IO::Serialize(stream, region.m_Id);
+            IO::Serialize(stream, region.m_OutputMultiplier);
+            IO::Serialize(stream, region.m_CastleBuildTurnsRemaining);
+            IO::Serialize(stream, region.m_HasCastle);
+        }
+    }
+
+    Log("GameDatabase::SaveCampaign - saved to " + path);
+    return true;
+}
+
+bool GameDatabase::LoadCampaign(const std::string& path)
+{
+    ifstream stream(path, ios::binary);
+    if (!stream)
+    {
+        Log("GameDatabase::LoadCampaign - failed to open " + path);
+        return false;
+    }
+
+    char magic[4] = {};
+    stream.read(magic, 4);
+    if (strncmp(magic, SAVE_MAGIC, 4) != 0)
+    {
+        Log("GameDatabase::LoadCampaign - invalid save magic in " + path);
+        return false;
+    }
+
+    int version = 0;
+    IO::Serialize(stream, version);
+    if (version != SAVE_VERSION)
+    {
+        Log("GameDatabase::LoadCampaign - unsupported save version in " + path);
+        return false;
+    }
+
+    Clear();
+
+    IO::Serialize(stream, m_Setup.m_Seed);
+    int difficulty = 0;
+    IO::Serialize(stream, difficulty);
+    m_Setup.m_Difficulty = static_cast<Difficulty>(difficulty);
+    IO::Serialize(stream, m_Setup.m_EnemyCount);
+    int battleMode = 0;
+    IO::Serialize(stream, battleMode);
+    m_Setup.m_BattleMode = static_cast<BattleMode>(battleMode);
+    int resourceDistribution = 0;
+    IO::Serialize(stream, resourceDistribution);
+    m_Setup.m_ResourceDistribution = static_cast<ResourceDistribution>(resourceDistribution);
+    int mapSize = 0;
+    IO::Serialize(stream, mapSize);
+    m_Setup.m_MapSize = static_cast<MapSize>(mapSize);
+    IO::Serialize(stream, m_Setup.m_RegionColumns);
+    IO::Serialize(stream, m_Setup.m_RegionRows);
+    ClampCampaignSetup(m_Setup);
+
+    IO::Serialize(stream, m_Turn);
+    IO::Serialize(stream, m_ActiveRegionId);
+
+    unsigned int playerCount = 0;
+    IO::Serialize(stream, playerCount);
+    m_Players.resize(playerCount);
+    for (Player& player : m_Players)
+    {
+        DeserializePlayer(stream, player);
+    }
+
+    unsigned int regionCount = 0;
+    IO::Serialize(stream, regionCount);
+    m_Regions.resize(regionCount);
+    for (RegionData& region : m_Regions)
+    {
+        IO::Serialize(stream, region.m_Id);
+        IO::Serialize(stream, region.m_MapX);
+        IO::Serialize(stream, region.m_MapY);
+        IO::Serialize(stream, region.m_OwnerId);
+        IO::Serialize(stream, region.m_Income);
+        IO::Serialize(stream, region.m_HasCastle);
+        IO::Serialize(stream, region.m_HeightfieldSeed);
+        SerializeHeightfield(stream, region.m_Heightfield);
+    }
+
+    unsigned int overworldOverlayCount = 0;
+    IO::Serialize(stream, overworldOverlayCount);
+
+    g_OverworldMap.Generate(m_Setup.m_Seed, m_Setup);
+    for (unsigned int overlayIndex = 0; overlayIndex < overworldOverlayCount; ++overlayIndex)
+    {
+        int regionId = 0;
+        int outputMultiplier = 1;
+        int castleBuildTurnsRemaining = 0;
+        bool hasCastle = false;
+        IO::Serialize(stream, regionId);
+        IO::Serialize(stream, outputMultiplier);
+        IO::Serialize(stream, castleBuildTurnsRemaining);
+        IO::Serialize(stream, hasCastle);
+        g_OverworldMap.ApplyRegionCampaignOverlay(
+            regionId,
+            outputMultiplier,
+            castleBuildTurnsRemaining,
+            hasCastle);
+    }
+
+    SyncPlayersFromOverworld(g_OverworldMap, false);
+
+    Log("GameDatabase::LoadCampaign - loaded from " + path);
+    return true;
+}

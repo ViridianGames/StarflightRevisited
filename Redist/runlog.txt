@@ -1,0 +1,38 @@
+ Mon Jul 20 12:43:29 2026.576 Starting Engine::Init()
+ Mon Jul 20 12:43:29 2026.577 Starting StateMachine::Init
+ Mon Jul 20 12:43:29 2026.577 Leaving StateMachine::Init
+ Mon Jul 20 12:43:29 2026.577 Starting InputSystem::Init()
+ Mon Jul 20 12:43:29 2026.577 Done With InputSystem::Init()
+ Mon Jul 20 12:43:29 2026.649 Done with Engine::Init()
+ Mon Jul 20 12:43:29 2026.650 CampaignSetupScreenConfig::LoadFromFile - loaded Data/campaign_setup.json
+ Mon Jul 20 12:43:29 2026.650 PlayerTasksConfig::LoadFromFile - loaded Data/player_tasks.json
+ Mon Jul 20 12:43:29 2026.650 Loading texture Images/terrain.png
+ Mon Jul 20 12:43:29 2026.651 Texture ID: 7, Width: 64, Height: 64
+ Mon Jul 20 12:43:29 2026.651 Load successful.
+ Mon Jul 20 12:43:29 2026.651 Loading texture Images/littlepeople.png
+ Mon Jul 20 12:43:29 2026.651 Texture ID: 8, Width: 196, Height: 176
+ Mon Jul 20 12:43:29 2026.651 Load successful.
+ Mon Jul 20 12:43:29 2026.651 Loading texture Images/swordsmen.png
+ Mon Jul 20 12:43:29 2026.651 Texture ID: 9, Width: 66, Height: 224
+ Mon Jul 20 12:43:29 2026.651 Load successful.
+ Mon Jul 20 12:43:29 2026.651 Loading texture Images/swordsmenmask.png
+ Mon Jul 20 12:43:29 2026.652 Texture ID: 10, Width: 66, Height: 224
+ Mon Jul 20 12:43:29 2026.652 Load successful.
+ Mon Jul 20 12:43:29 2026.652 Loading texture Images/archers.png
+ Mon Jul 20 12:43:29 2026.652 Texture ID: 11, Width: 90, Height: 240
+ Mon Jul 20 12:43:29 2026.652 Load successful.
+ Mon Jul 20 12:43:29 2026.652 Loading texture Images/archermask.png
+ Mon Jul 20 12:43:29 2026.652 Texture ID: 12, Width: 90, Height: 240
+ Mon Jul 20 12:43:29 2026.652 Load successful.
+ Mon Jul 20 12:43:29 2026.652 Loading texture Images/tiles256.png
+ Mon Jul 20 12:43:29 2026.652 Texture ID: 13, Width: 112, Height: 832
+ Mon Jul 20 12:43:29 2026.653 Load successful.
+ Mon Jul 20 12:43:29 2026.653 Loading texture Images/title_near_final_480x270.png
+ Mon Jul 20 12:43:29 2026.655 Texture ID: 14, Width: 480, Height: 270
+ Mon Jul 20 12:43:29 2026.655 Load successful.
+ Mon Jul 20 12:43:29 2026.655 Created state TitleState with ID 0
+ Mon Jul 20 12:43:29 2026.655 Created state MainState with ID 1
+ Mon Jul 20 12:43:29 2026.655 Created state OptionsState with ID 2
+ Mon Jul 20 12:43:29 2026.655 Created state PlanetScanState with ID 3
+ Mon Jul 20 12:43:29 2026.655 StateMachine: Transitioning to state TitleState, ID 0
+ Mon Jul 20 12:43:31 2026.873 StateMachine: Transitioning to state PlanetScanState, ID 3
