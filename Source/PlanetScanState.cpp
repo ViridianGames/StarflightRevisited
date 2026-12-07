@@ -7,9 +7,6 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <filesystem>
-
-namespace fs = std::filesystem;
 
 namespace
 {
@@ -18,12 +15,6 @@ namespace
     constexpr float kLegendWidth = 12.0f;
     constexpr float kLegendGap = 4.0f;
     constexpr float kPanelPad = 8.0f;
-    constexpr const char* kDataPaths[] = {
-        "Data/starflight",
-        "Redist/Data/starflight",
-        "../Redist/Data/starflight",
-        "/mnt/ddrive/HeroicLibrary/Starflight/STARFLT/START",
-    };
 
     void DrawPanel(float x, float y, float w, float h, Color fill, Color border)
     {
@@ -67,7 +58,7 @@ void PlanetScanState::OnEnter()
         return;
 
     // Prefer the user's reference planet (125,100 orbit 1) if present.
-    const auto& planets = m_archive.Planets();
+    const auto& planets = g_starflightData.Planets();
     for (size_t i = 0; i < planets.size(); ++i)
     {
         if (planets[i].x == 125 && planets[i].y == 100 && planets[i].orbit == 1)
@@ -91,25 +82,19 @@ bool PlanetScanState::EnsureDataLoaded()
     if (m_dataLoaded)
         return true;
 
-    for (const char* path : kDataPaths)
+    std::string status;
+    if (!LoadStarflightData(status))
     {
-        if (!fs::exists(fs::path(path) / "STARA.COM") || !fs::exists(fs::path(path) / "STARB.COM"))
-            continue;
-
-        if (m_archive.LoadFromDirectory(path))
-        {
-            m_dataLoaded = true;
-            m_status = std::string("Loaded ") + path
-                + "  (" + std::to_string(m_archive.Planets().size()) + " planets, "
-                + std::to_string(m_archive.ColorMaps().size()) + " cmaps)";
-            m_listScroll = 0;
-            return true;
-        }
-        m_status = m_archive.LastError();
+        m_status = status;
+        return false;
     }
 
-    m_status = "Could not load STARA.COM / STARB.COM (try Data/starflight/)";
-    return false;
+    m_dataLoaded = true;
+    m_status = status
+        + "  (" + std::to_string(g_starflightData.Planets().size()) + " planets, "
+        + std::to_string(g_starflightData.ColorMaps().size()) + " cmaps)";
+    m_listScroll = 0;
+    return true;
 }
 
 void PlanetScanState::UnloadMapTexture()
@@ -139,7 +124,7 @@ Color PlanetScanState::HeightToScanColor(int8_t height, int species) const
         return MakeColor(g, g, g);
     }
 
-    const uint8_t* palette = m_archive.ColorMapForSpecies(species);
+    const uint8_t* palette = g_starflightData.ColorMapForSpecies(species);
     if (!palette)
         return HeightToTerrainColor(height);
 
@@ -156,7 +141,7 @@ void PlanetScanState::RebuildMapTexture()
         return;
 
     int species = 0;
-    const auto& planets = m_archive.Planets();
+    const auto& planets = g_starflightData.Planets();
     if (!planets.empty() && m_selected >= 0 && m_selected < static_cast<int>(planets.size()))
         species = planets[static_cast<size_t>(m_selected)].species;
 
@@ -180,7 +165,7 @@ void PlanetScanState::RebuildMapTexture()
 
 void PlanetScanState::SelectPlanet(int index)
 {
-    const auto& planets = m_archive.Planets();
+    const auto& planets = g_starflightData.Planets();
     if (planets.empty())
         return;
 
@@ -194,12 +179,12 @@ void PlanetScanState::SelectPlanet(int index)
     const auto& p = planets[static_cast<size_t>(m_selected)];
     m_heightMap = m_generator.GenerateMercator(p.seed);
     if (p.species == 18)
-        m_generator.ApplyEarthMap(m_heightMap, m_archive.EarthMap());
+        m_generator.ApplyEarthMap(m_heightMap, g_starflightData.EarthMap());
 
     RebuildMapTexture();
 
     char buf[160];
-    const int cmapRow = m_archive.SelectColorMapRow(p.species);
+    const int cmapRow = g_starflightData.SelectColorMapRow(p.species);
     std::snprintf(buf, sizeof(buf), "Planet %d / %zu  seed 0x%04X  CMAP row %d",
                   m_selected + 1, planets.size(), p.seed, cmapRow);
     m_status = buf;
@@ -220,7 +205,7 @@ void PlanetScanState::Update()
         return;
     }
 
-    const auto& planets = m_archive.Planets();
+    const auto& planets = g_starflightData.Planets();
     if (planets.empty())
         return;
 
@@ -302,7 +287,7 @@ void PlanetScanState::Update()
 void PlanetScanState::DrawLegendBar(float x, float y, float w, float h, int species) const
 {
     // Original UI shows a vertical strip of the elevation color scale (high → low).
-    const uint8_t* palette = m_archive.ColorMapForSpecies(species);
+    const uint8_t* palette = g_starflightData.ColorMapForSpecies(species);
     // Height bands used by the game: 0, 8, 16, 24, 32, 40, 48, 56
     // Represent high elevations at top (white/grey) and low/ocean at bottom (blue).
     const int slots[8] = { 56, 48, 40, 32, 24, 16, 8, 0 };
@@ -359,8 +344,8 @@ void PlanetScanState::Draw()
         return;
     }
 
-    const auto& planets = m_archive.Planets();
-    const auto& types = m_archive.PlanetTypes();
+    const auto& planets = g_starflightData.Planets();
+    const auto& types = g_starflightData.PlanetTypes();
 
     // --- Planet list ---
     const float listX = 8.0f;
@@ -441,11 +426,11 @@ void PlanetScanState::Draw()
         {
             const auto& t = types[static_cast<size_t>(p.species)];
             std::snprintf(lines[n++], sizeof(lines[0]),
-                          "Surface type %u   Mass %u   Life seed %u",
-                          t.surftype, t.mass, t.lseed);
+                          "Surface type %u   Mass %u   Bio %u   Minerals %u",
+                          t.surftype, t.mass, t.lseed, t.mineralDensity);
             std::snprintf(lines[n++], sizeof(lines[0]),
-                          "CMAP row %d   Atmo dens %u   Activity %u",
-                          m_archive.SelectColorMapRow(p.species), t.atmoDensity, t.atmoActivity);
+                          "CMAP row %d   Size class %u",
+                          g_starflightData.SelectColorMapRow(p.species), t.sizeClass);
         }
 
         if (p.species == 18)

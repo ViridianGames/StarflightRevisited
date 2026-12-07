@@ -38,6 +38,18 @@ bool ReadFile(const std::string& path, std::vector<uint8_t>& out, size_t expecte
     return f.gcount() == static_cast<std::streamsize>(expected);
 }
 
+// The whole file, which must be exactly 'expected' bytes long.
+bool ReadExactFile(const std::string& path, std::vector<uint8_t>& out, size_t expected)
+{
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f || static_cast<size_t>(f.tellg()) != expected)
+        return false;
+    f.seekg(0);
+    out.resize(expected);
+    f.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(expected));
+    return f.gcount() == static_cast<std::streamsize>(expected);
+}
+
 } // namespace
 
 bool DataArchive::LoadFromDirectory(const std::string& dir)
@@ -46,18 +58,21 @@ bool DataArchive::LoadFromDirectory(const std::string& dir)
     std::string base = dir;
     if (sep)
         base.push_back(sep);
-    return Load(base + "STARA.COM", base + "STARB.COM");
+    return Load(base + "STARFLT.COM", base + "STARA.COM", base + "STARB.COM");
 }
 
-bool DataArchive::Load(const std::string& staraPath, const std::string& starbPath)
+bool DataArchive::Load(const std::string& starfltPath, const std::string& staraPath, const std::string& starbPath)
 {
     m_error.clear();
-    m_dir.clear();
-    m_instances.clear();
-    m_planetTypes.clear();
-    m_starsystems.clear();
-    m_planets.clear();
-    m_earthMap.clear();
+
+    if (!ReadExactFile(starfltPath, m_starflt, kStarfltSize))
+    {
+        m_error = "STARFLT.COM missing or not the 54,183-byte build (" + starfltPath + ")";
+        return false;
+    }
+    std::copy_n(m_starflt.begin() + kTextTableOffset, kTextTableSize, m_textTable.begin());
+    std::copy_n(m_starflt.begin() + kCgaColorTableOffset, kColorTableSize, m_cgaColors.begin());
+    std::copy_n(m_starflt.begin() + kEgaColorTableOffset, kColorTableSize, m_egaColors.begin());
 
     if (!ReadFile(staraPath, m_stara, kStaraSize)) {
         m_error = "Failed to read STARA.COM (" + staraPath + ")";
@@ -67,6 +82,21 @@ bool DataArchive::Load(const std::string& staraPath, const std::string& starbPat
         m_error = "Failed to read STARB.COM (" + starbPath + ")";
         return false;
     }
+
+    return Reparse();
+}
+
+bool DataArchive::Reparse()
+{
+    m_error.clear();
+    m_dir.clear();
+    m_instances.clear();
+    m_instanceByOffset.clear();
+    m_planetTypes.clear();
+    m_starsystems.clear();
+    m_planets.clear();
+    m_earthMap.clear();
+    m_cmaps.clear();
 
     if (!ParseDirectory())
         return false;
@@ -210,68 +240,210 @@ bool DataArchive::ParseDirectory()
 bool DataArchive::ParsePlanetTypes()
 {
     const DirEntry* de = FindDir("PLANET");
-    if (!de) {
+    if (!de)
+    {
         m_error = "PLANET directory entry not found";
         return false;
     }
-
-    int fileOff = 0;
-    const uint8_t* base = GetDataAtCombined(de->start, &fileOff);
-    if (!base) {
-        m_error = "PLANET data out of range";
+    if (de->blocksize != 22)
+    {
+        m_error = "PLANET records are not 22 bytes";
         return false;
     }
 
-    // GOG / common PC releases insert 14 bytes of 0x20 padding between planet
-    // type records 34 and 35 in the PLANET table. Detect and skip that gap so
-    // species 35..60 keep the correct tseed (terrain seed) values.
-    int gapBytes = 0;
-    if (de->nblocks > 35 && de->blocksize >= 22) {
-        const uint8_t* at35 = base + 35 * de->blocksize;
-        bool looksPadded = true;
-        for (int b = 0; b < 14; ++b) {
-            if (at35[b] != 0x20) {
-                looksPadded = false;
-                break;
-            }
-        }
-        // Real type-35 record starts with d1/surftype small values, not 0x20.
-        if (looksPadded && at35[14] != 0x20)
-            gapBytes = 14;
-    }
-
-    auto readType = [](int idx, const uint8_t* rec) {
-        PlanetType t;
-        t.idx = idx;
-        std::memcpy(t.raw, rec, 22);
-        t.d1 = rec[0x0];
-        t.surftype = rec[0x1];
-        t.mass = static_cast<uint16_t>(rec[0x2] | (rec[0x3] << 8));
-        t.lseed = rec[0x4];
-        t.tseed = static_cast<uint16_t>(rec[0x7] | (rec[0x8] << 8));
-        t.min = rec[0x9];
-        t.coldest = rec[0xf];
-        t.warmest = rec[0x10];
-        t.atmoActivity = static_cast<uint16_t>(rec[0x11] | (rec[0x12] << 8));
-        t.atmoDensity = rec[0x13];
-        return t;
-    };
-
     m_planetTypes.reserve(de->nblocks);
-    for (int i = 0; i < de->nblocks; ++i) {
-        int offset = i * de->blocksize + ((i >= 35) ? gapBytes : 0);
-        const uint8_t* rec = base + offset;
-        // Bounds check against the owning file blob.
-        const uint8_t* fileEnd = (de->start >= kStaraSize)
-            ? m_starb.data() + m_starb.size()
-            : m_stara.data() + m_stara.size();
-        if (rec + 22 > fileEnd) {
+    for (int i = 0; i < de->nblocks; ++i)
+    {
+        const uint8_t* rec = RecordBytes(de->idx, i);
+        if (!rec)
+        {
             m_error = "PLANET record out of range";
             return false;
         }
-        m_planetTypes.push_back(readType(i, rec));
+        PlanetType t;
+        t.idx = i;
+        std::memcpy(t.raw, rec, 22);
+        t.sizeClass = rec[0x0];
+        t.surftype = rec[0x1];
+        t.mass = static_cast<uint16_t>(rec[0x2] | (rec[0x3] << 8));
+        t.lseed = rec[0x4];
+        t.regionSeed = static_cast<uint16_t>(rec[0x5] | (rec[0x6] << 8));
+        t.tseed = static_cast<uint16_t>(rec[0x7] | (rec[0x8] << 8));
+        t.mineralDensity = rec[0x9];
+        m_planetTypes.push_back(t);
     }
     return true;
+}
+
+const uint8_t* DataArchive::FileBytes(int dirIndex, int* size) const
+{
+    if (dirIndex < 0 || dirIndex >= static_cast<int>(m_dir.size()))
+        return nullptr;
+    const DirEntry& de = m_dir[static_cast<size_t>(dirIndex)];
+    const int bytes = de.nblocks * de.blocksize;
+    if (de.start == 0 || bytes <= 0)
+        return nullptr;
+    int fileOffset = 0;
+    const uint8_t* data = GetDataAtCombined(de.start, &fileOffset);
+    const size_t fileSize = de.start >= kStaraSize ? m_starb.size() : m_stara.size();
+    if (!data || static_cast<size_t>(fileOffset + bytes) > fileSize)
+        return nullptr;
+    if (size)
+        *size = bytes;
+    return data;
+}
+
+const uint8_t* DataArchive::StarbBytes(int offset, int size) const
+{
+    if (offset < 0 || size < 0 || static_cast<size_t>(offset + size) > m_starb.size())
+        return nullptr;
+    return m_starb.data() + offset;
+}
+
+std::vector<std::string> DataArchive::OverlayStrings(const char* overlay, const std::string& startsWith,
+                                                    int count) const
+{
+    // The Forth word (.") prints the string compiled after it: its code
+    // address (0x1BDC in this build), a length byte, then the characters.
+    constexpr uint8_t kPrintLow = 0xDC;
+    constexpr uint8_t kPrintHigh = 0x1B;
+
+    std::vector<std::string> strings;
+    const DirEntry* entry = FindDir(overlay);
+    int size = 0;
+    const uint8_t* code = entry ? FileBytes(entry->idx, &size) : nullptr;
+    if (!code)
+        return strings;
+
+    auto stringAt = [&](int at, std::string& text)
+    {
+        if (at + 3 > size || code[at] != kPrintLow || code[at + 1] != kPrintHigh)
+            return false;
+        const int length = code[at + 2];
+        if (length == 0 || at + 3 + length > size)
+            return false;
+        text.assign(reinterpret_cast<const char*>(code + at + 3), static_cast<size_t>(length));
+        for (char c : text)
+        {
+            if (c < 0x20 || c > 0x7E)
+                return false;
+        }
+        return true;
+    };
+
+    int at = 0;
+    std::string text;
+    for (; at < size; ++at)
+    {
+        if (stringAt(at, text) && text.compare(0, startsWith.size(), startsWith) == 0)
+            break;
+    }
+    while (at < size && static_cast<int>(strings.size()) < count)
+    {
+        if (stringAt(at, text))
+        {
+            strings.push_back(text);
+            at += 3 + static_cast<int>(text.size());
+        }
+        else
+        {
+            ++at;
+        }
+    }
+    if (static_cast<int>(strings.size()) < count)
+        strings.clear();
+    return strings;
+}
+
+const uint8_t* DataArchive::OverlayData(const char* overlay, int address, int size) const
+{
+    const DirEntry* entry = FindDir(overlay);
+    int fileSize = 0;
+    const uint8_t* file = entry ? FileBytes(entry->idx, &fileSize) : nullptr;
+    if (!file || fileSize < 6)
+        return nullptr;
+    const int loadAddress = file[4] | (file[5] << 8);
+    const int offset = address - loadAddress;
+    if (offset < 0 || size < 0 || offset + size > fileSize)
+        return nullptr;
+    return file + offset;
+}
+
+const uint8_t* DataArchive::ComData(int address, int size) const
+{
+    const int offset = address - 0x100;
+    if (offset < 0 || size < 0 || offset + size > static_cast<int>(m_starflt.size()))
+        return nullptr;
+    return m_starflt.data() + offset;
+}
+
+int DataArchive::EgaFromCga(int value) const
+{
+    // As the game's C>EGA: the last named colour whose CGA value has the same
+    // low four bits.
+    for (int i = kColorTableSize - 1; i >= 0; --i)
+    {
+        if ((m_cgaColors[static_cast<size_t>(i)] & 0x0F) == (value & 0x0F))
+            return m_egaColors[static_cast<size_t>(i)] & 0x0F;
+    }
+    return value & 0x0F;
+}
+
+int DataArchive::EgaFromColorIndex(int index) const
+{
+    return m_egaColors[static_cast<size_t>(index & 0x0F)] & 0x0F;
+}
+
+int DataArchive::RecordCount(int classId) const
+{
+    if (classId < 0 || classId >= static_cast<int>(m_dir.size()) || m_dir[static_cast<size_t>(classId)].blocksize == 0)
+        return 0;
+    return m_dir[static_cast<size_t>(classId)].nblocks;
+}
+
+int DataArchive::RecordSize(int classId) const
+{
+    if (classId < 0 || classId >= static_cast<int>(m_dir.size()))
+        return 0;
+    return m_dir[static_cast<size_t>(classId)].blocksize;
+}
+
+const uint8_t* DataArchive::RecordBytes(int classId, int record) const
+{
+    const int count = RecordCount(classId);
+    if (record < 0 || record >= count)
+        return nullptr;
+    const DirEntry& de = m_dir[static_cast<size_t>(classId)];
+    if (de.start == 0)
+        return nullptr;
+
+    // Offsets inside the owning data file, which is split into 1024-byte
+    // blocks. The first block holds as many records as fit before its end;
+    // every later block holds 1024 / size records from its start.
+    int fileStart = 0;
+    if (!GetDataAtCombined(de.start, &fileStart))
+        return nullptr;
+    constexpr int kBlock = 1024;
+    const int size = de.blocksize;
+    const int firstBytes = (kBlock - fileStart % kBlock) % kBlock;
+    const int firstCount = firstBytes / size;
+    const int perBlock = kBlock / size;
+
+    int offset = 0;
+    if (record < firstCount)
+        offset = de.start + record * size;
+    else
+    {
+        const int later = record - firstCount;
+        offset = de.start + firstBytes + (later / perBlock) * kBlock + (later % perBlock) * size;
+    }
+
+    int fileOffset = 0;
+    const uint8_t* bytes = GetDataAtCombined(offset, &fileOffset);
+    const size_t fileSize = de.start >= kStaraSize ? m_starb.size() : m_stara.size();
+    if (!bytes || static_cast<size_t>(fileOffset + size) > fileSize)
+        return nullptr;
+    return bytes;
 }
 
 bool DataArchive::ParseEarthMap()
@@ -348,15 +520,15 @@ bool DataArchive::ParseColorMaps()
 
 bool DataArchive::ParseInstanceTree()
 {
-    // Walk the circular sibling lists starting at the INSTANCE root (0x1006 in STARB).
-    // Matches s-macke/starflight-reverse instance.c IterSibling.
+    // Walk the circular sibling lists starting at the INSTANCE root (0x1006 in STARB),
+    // depth first, recording each record's parent and depth.
     constexpr int kRoot = 0x1006;
 
-    std::unordered_map<int, int> offsetToIndex;
-    m_instances.reserve(10000);
+    m_instances.reserve(4096);
 
-    auto readHeader = [&](int addr, InstanceNode& n) -> bool {
-        if (addr <= 0 || addr + 11 > static_cast<int>(m_starb.size()))
+    auto readHeader = [&](int addr, InstanceNode& n) -> bool
+    {
+        if (addr <= 0 || addr + kInstanceHeaderSize > static_cast<int>(m_starb.size()))
             return false;
         n.offset = addr;
         n.sib = static_cast<int>(Read24(m_starb.data() + addr + 0));
@@ -367,24 +539,29 @@ bool DataArchive::ParseInstanceTree()
         return true;
     };
 
-    // Recursive sibling walk (circular list, stop when we return to first)
-    std::function<void(int)> walk = [&](int first) {
+    // Circular list: stop when we come back to the first sibling.
+    std::function<void(int, int, int)> walk = [&](int first, int parent, int depth)
+    {
         if (first == 0)
             return;
         int addr = first;
-        do {
-            if (offsetToIndex.count(addr))
+        do
+        {
+            if (m_instanceByOffset.count(addr))
                 break;
 
             InstanceNode n;
             if (!readHeader(addr, n))
                 break;
+            n.parent = parent;
+            n.depth = depth;
 
-            offsetToIndex[addr] = static_cast<int>(m_instances.size());
+            const int index = static_cast<int>(m_instances.size());
+            m_instanceByOffset[addr] = index;
             m_instances.push_back(n);
 
             if (n.children != 0)
-                walk(n.children);
+                walk(n.children, index, depth + 1);
 
             addr = n.sib;
             if (addr == 0)
@@ -392,28 +569,172 @@ bool DataArchive::ParseInstanceTree()
         } while (addr != first);
     };
 
-    walk(kRoot);
+    walk(kRoot, -1, 0);
 
-    if (m_instances.empty()) {
+    if (m_instances.empty())
+    {
         m_error = "INSTANCE tree is empty";
         return false;
     }
     return true;
 }
 
+int DataArchive::InstanceIndex(int offset) const
+{
+    auto it = m_instanceByOffset.find(offset);
+    return (it == m_instanceByOffset.end()) ? -1 : it->second;
+}
+
+std::vector<int> DataArchive::Children(int index) const
+{
+    std::vector<int> out;
+    if (index < 0 || index >= static_cast<int>(m_instances.size()))
+        return out;
+
+    const int first = m_instances[static_cast<size_t>(index)].children;
+    int addr = first;
+    while (addr != 0)
+    {
+        const int child = InstanceIndex(addr);
+        if (child < 0 || out.size() > m_instances.size())
+            break;
+        out.push_back(child);
+        addr = m_instances[static_cast<size_t>(child)].sib;
+        if (addr == first)
+            break;
+    }
+    return out;
+}
+
+std::string DataArchive::ClassName(int classId) const
+{
+    if (classId < 0 || classId >= static_cast<int>(m_dir.size()))
+        return "?";
+    std::string name = m_dir[static_cast<size_t>(classId)].name;
+    while (!name.empty() && (name.back() == ' ' || name.back() == '\0'))
+        name.pop_back();
+    return name;
+}
+
+int DataArchive::ClassDataSize(int classId) const
+{
+    if (classId < 0 || classId >= static_cast<int>(m_dir.size()))
+        return 0;
+    return m_dir[static_cast<size_t>(classId)].lsize;
+}
+
+int DataArchive::InstanceSize(const InstanceNode& node) const
+{
+    // A STRING's length comes from its own count byte.
+    if (node.classId == kClassString)
+    {
+        if (node.offset + kInstanceHeaderSize >= static_cast<int>(m_starb.size()))
+            return kInstanceHeaderSize;
+        return kInstanceHeaderSize + 1 + m_starb[static_cast<size_t>(node.offset + kInstanceHeaderSize)];
+    }
+    return kInstanceHeaderSize + ClassDataSize(node.classId);
+}
+
+const uint8_t* DataArchive::InstanceBytes(const InstanceNode& node) const
+{
+    if (node.offset < 0 || node.offset + InstanceSize(node) > static_cast<int>(m_starb.size()))
+        return nullptr;
+    return m_starb.data() + node.offset;
+}
+
+bool DataArchive::IsCompressedString(const InstanceNode& node) const
+{
+    return node.classId == kClassString && node.species == kCompressedStringSpecies;
+}
+
+std::string DataArchive::PlainString(const InstanceNode& node) const
+{
+    if (node.classId != kClassString || IsCompressedString(node))
+        return "";
+    return StringText(node.offset);
+}
+
+std::string DataArchive::StringText(int offset) const
+{
+    if (offset <= 0 || offset + kInstanceHeaderSize + 2 > static_cast<int>(m_starb.size()))
+        return "";
+    const uint8_t* record = m_starb.data() + offset;
+    if (record[9] != kClassString)
+        return "";
+
+    const int byteCount = record[kInstanceHeaderSize];
+    if (offset + kInstanceHeaderSize + 1 + byteCount > static_cast<int>(m_starb.size()))
+        return "";
+    const uint8_t* bytes = record + kInstanceHeaderSize + 1;
+
+    if (record[10] != kCompressedStringSpecies)
+        return std::string(reinterpret_cast<const char*>(bytes), static_cast<size_t>(byteCount));
+    if (byteCount < 1)
+        return "";
+    return DecodeText(bytes + 1, byteCount - 1, bytes[0]);
+}
+
+int DataArchive::MessageTextOffset(const InstanceNode& node) const
+{
+    if (node.classId != kClassMessage)
+        return 0;
+    return static_cast<int>(Read24(m_starb.data() + node.offset + 10));
+}
+
+std::string DataArchive::DecodeText(const uint8_t* bits, int byteCount, int charCount) const
+{
+    // Bits are read in the order the original decoder reads them: bit 7 of the
+    // first byte, then for every later byte its bits 6 down to 0 and then bit 7.
+    static const int kLaterByteOrder[8] = { 6, 5, 4, 3, 2, 1, 0, 7 };
+    int byteIndex = 0;
+    int step = 0;
+    auto nextBit = [&]() -> int
+    {
+        if (byteIndex >= byteCount)
+            return -1;
+        if (byteIndex == 0)
+        {
+            byteIndex = 1;
+            return (bits[0] >> 7) & 1;
+        }
+        const int bit = (bits[byteIndex] >> kLaterByteOrder[step]) & 1;
+        if (++step == 8)
+        {
+            step = 0;
+            ++byteIndex;
+        }
+        return bit;
+    };
+
+    std::string text;
+    text.reserve(static_cast<size_t>(charCount));
+    for (int i = 0; i < charCount; ++i)
+    {
+        int node = 0;
+        for (;;)
+        {
+            const int bit = nextBit();
+            if (bit < 0)
+                return text; // ran out of bits
+            const uint8_t entry = m_textTable[static_cast<size_t>(node + bit)];
+            if ((entry & 0x80) == 0)
+            {
+                text.push_back(static_cast<char>(entry));
+                break;
+            }
+            node += (entry & 0x7F) * 2;
+            if (node + 1 >= kTextTableSize)
+                return text; // not a valid table walk
+        }
+    }
+    return text;
+}
+
 bool DataArchive::BuildGalaxyCatalog()
 {
-    // Index instances by offset for sibling/child traversal.
-    std::unordered_map<int, int> byOffset;
-    byOffset.reserve(m_instances.size() * 2);
-    for (size_t i = 0; i < m_instances.size(); ++i)
-        byOffset[m_instances[i].offset] = static_cast<int>(i);
-
-    auto getIdx = [&](int offset) -> int {
-        auto it = byOffset.find(offset);
-        if (it == byOffset.end())
-            return -1;
-        return it->second;
+    auto getIdx = [&](int offset) -> int
+    {
+        return InstanceIndex(offset);
     };
 
     for (const auto& node : m_instances) {

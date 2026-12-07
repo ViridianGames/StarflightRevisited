@@ -27,7 +27,13 @@ private:
         Color m_Color;
     };
 
-    // Placeholder backdrop until there is real title art.
+    void DrawShortcuts(float y) const;
+
+    // The original title picture, once the art is loaded.
+    bool m_HasSplash = false;
+    Texture2D m_Splash{};
+
+    // Backdrop for when the original data isn't there.
     std::vector<Star> m_Stars;
 };
 

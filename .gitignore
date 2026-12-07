@@ -245,6 +245,11 @@
 /Redist/starflightrevisited
 /Redist/starflightrevisited_debug
 /Redist/dump_planets
+/Redist/dump_instances
+/Redist/dump_art
+/Redist/save_tool
+/Redist/Saves/
+/Redist/options.cfg
 /Redist/*.csv
 runlog.txt
 /build/

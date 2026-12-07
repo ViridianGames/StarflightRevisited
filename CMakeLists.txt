@@ -132,12 +132,23 @@ set(GEIST_SOURCES
 # Project Sources
 # ============================================================================
 set(PROJECT_SOURCES
+        Source/ArtState.cpp
         Source/GameGlobals.cpp
+        Source/GameMenu.cpp
         Source/Main.cpp
+        Source/MainMenuState.cpp
+        Source/ObjectTreeState.cpp
+        Source/OperationsState.cpp
+        Source/PixelScreen.cpp
         Source/PlanetGenerator.cpp
         Source/PlanetScanState.cpp
+        Source/SaveGame.cpp
+        Source/StarflightArt.cpp
         Source/StarflightData.cpp
+        Source/StarflightFields.cpp
+        Source/StarportState.cpp
         Source/TitleState.cpp
+        Source/WarningState.cpp
 )
 
 # Standalone tool: parse STARA/STARB and dump/generate planets
@@ -148,6 +159,44 @@ add_executable(dump_planets
 )
 target_include_directories(dump_planets PRIVATE ${CMAKE_SOURCE_DIR}/Source)
 set_target_properties(dump_planets PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/Redist"
+        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/Redist"
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/Redist"
+)
+
+# Standalone tool: print the INSTANCE object tree and check its layout
+add_executable(dump_instances
+        Source/tools/dump_instances.cpp
+        Source/StarflightData.cpp
+        Source/StarflightFields.cpp
+)
+target_include_directories(dump_instances PRIVATE ${CMAKE_SOURCE_DIR}/Source)
+set_target_properties(dump_instances PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/Redist"
+        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/Redist"
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/Redist"
+)
+
+add_executable(dump_art
+        Source/tools/dump_art.cpp
+        Source/StarflightArt.cpp
+        Source/StarflightData.cpp
+        Source/StarflightFields.cpp
+)
+target_include_directories(dump_art PRIVATE ${CMAKE_SOURCE_DIR}/Source)
+set_target_properties(dump_art PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/Redist"
+        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/Redist"
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/Redist"
+)
+
+add_executable(save_tool
+        Source/tools/save_tool.cpp
+        Source/SaveGame.cpp
+        Source/StarflightData.cpp
+)
+target_include_directories(save_tool PRIVATE ${CMAKE_SOURCE_DIR}/Source)
+set_target_properties(save_tool PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/Redist"
         RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/Redist"
         RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/Redist"

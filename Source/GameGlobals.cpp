@@ -1,4 +1,7 @@
 #include <cmath>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -10,6 +13,262 @@
 #include "rlgl.h"
 
 using namespace std;
+
+namespace
+{
+    // Where to look for the original files, relative to the working directory.
+    constexpr const char* kDataPaths[] = {
+        "Data/starflight",
+        "Redist/Data/starflight",
+        "../Redist/Data/starflight",
+        "/mnt/ddrive/HeroicLibrary/Starflight/STARFLT/START",
+    };
+}
+
+bool LoadStarflightData(std::string& status)
+{
+    if (g_starflightDataLoaded)
+        return true;
+
+    namespace fs = std::filesystem;
+    status = "Could not load STARA.COM / STARB.COM (place them in Data/starflight/)";
+    for (const char* path : kDataPaths)
+    {
+        if (!fs::exists(fs::path(path) / "STARA.COM") || !fs::exists(fs::path(path) / "STARB.COM"))
+            continue;
+
+        if (g_starflightData.LoadFromDirectory(path))
+        {
+            g_starflightDataLoaded = true;
+            g_starflightDataFolder = path;
+            status = std::string("Loaded ") + path;
+            return true;
+        }
+        status = g_starflightData.LastError();
+    }
+    return false;
+}
+
+std::string SavesFolder()
+{
+    // ".../Data/starflight" -> ".../Saves"; anywhere else, "Saves" in the
+    // working folder (Redist when the game runs).
+    namespace fs = std::filesystem;
+    const fs::path data(g_starflightDataFolder);
+    if (data.filename() == "starflight" && data.parent_path().filename() == "Data")
+        return (data.parent_path().parent_path() / "Saves").string();
+    return "Saves";
+}
+
+bool StartNewGame(std::string& status)
+{
+    if (!LoadStarflightData(status))
+        return false;
+    Starflight::NewWorld(g_starflightData, g_world);
+    g_gameInProgress = true;
+    status = "New game";
+    return true;
+}
+
+bool SaveGame(const std::string& file, Starflight::SaveKind kind, const std::string& name, std::string& status)
+{
+    if (!g_gameInProgress)
+    {
+        status = "No game in progress";
+        return false;
+    }
+    Starflight::SaveInfo info;
+    info.name = name;
+    info.kind = kind;
+    info.savedAt = static_cast<int64_t>(std::time(nullptr));
+    info.summary = g_world.variables.GetString("save.summary");
+    const std::string path = (std::filesystem::path(SavesFolder()) / file).string();
+    if (!Starflight::SaveWorld(path, g_starflightData, g_world, info, status))
+        return false;
+    status = "Game saved";
+    return true;
+}
+
+bool LoadGame(const std::string& file, std::string& status)
+{
+    if (!LoadStarflightData(status))
+        return false;
+    const std::string path = (std::filesystem::path(SavesFolder()) / file).string();
+    if (!Starflight::LoadWorld(path, g_starflightData, g_world, status))
+        return false;
+    g_gameInProgress = true;
+    status = "Game loaded";
+    return true;
+}
+
+bool QuickSave(std::string& status)
+{
+    return SaveGame(Starflight::QuickSaveFile(), Starflight::SaveKind::Quick, "Quick save", status);
+}
+
+bool QuickLoad(std::string& status)
+{
+    return LoadGame(Starflight::QuickSaveFile(), status);
+}
+
+bool AutoSave(const std::string& reason, std::string& status)
+{
+    if (!g_autoSaveEnabled)
+        return true;
+    return SaveGame(Starflight::AutoSaveFile(), Starflight::SaveKind::Auto, "Autosave: " + reason, status);
+}
+
+bool LoadStarflightArt(std::string& status)
+{
+    if (g_starflightArtLoaded)
+        return true;
+    if (!LoadStarflightData(status))
+        return false;
+    if (!g_starflightArt.Build(g_starflightData))
+    {
+        status = g_starflightArt.LastError();
+        return false;
+    }
+    g_starflightArtLoaded = true;
+    return true;
+}
+
+namespace
+{
+    std::string OptionsFile()
+    {
+        return (std::filesystem::path(SavesFolder()).parent_path() / "options.cfg").string();
+    }
+}
+
+void LoadOptions()
+{
+    std::ifstream in(OptionsFile());
+    std::string line;
+    while (std::getline(in, line))
+    {
+        const size_t equals = line.find('=');
+        if (equals == std::string::npos)
+            continue;
+        const std::string key = line.substr(0, equals);
+        const std::string value = line.substr(equals + 1);
+        if (key == "autosave")
+            g_autoSaveEnabled = value != "0";
+    }
+}
+
+void SaveOptions()
+{
+    std::ofstream out(OptionsFile(), std::ios::trunc);
+    out << "autosave=" << (g_autoSaveEnabled ? 1 : 0) << "\n";
+}
+
+namespace
+{
+    // Where the original keeps each variable, and how wide it is. Two-byte
+    // variables are unsigned unless marked; four-byte ones are Forth doubles
+    // (high cell first) and signed.
+    struct GameVariableDef
+    {
+        const char* name;
+        int address;
+        int bytes;
+        bool isSigned;
+    };
+    constexpr GameVariableDef kGameVariables[] = {
+        { "STARDATE", 0x5E74, 2, false }, // days since 1-1-4620
+        { "?TV", 0x545F, 2, false },      // the ship has its terrain vehicle
+        { "?EVAL", 0x5700, 2, false },    // evaluations waiting at Operations
+        { "?RECALL", 0x5C48, 2, false },  // the ship was towed home
+        { "WMSG", 0x5C53, 2, false },     // the mission is complete
+        { "?>OP", 0x5CCE, 2, false },     // go straight to Operations' evaluations
+        { "TOWFINE", 0x6116, 4, true },   // the towing charge (MU)
+    };
+}
+
+int64_t GameVariable(const std::string& name)
+{
+    if (g_world.variables.Has(name))
+        return g_world.variables.GetInt(name);
+    for (const GameVariableDef& def : kGameVariables)
+    {
+        if (name != def.name)
+            continue;
+        const uint8_t* bytes = g_starflightData.ComData(def.address, def.bytes);
+        if (!bytes)
+            return 0;
+        if (def.bytes == 4)
+        {
+            const uint32_t high = bytes[0] | (bytes[1] << 8);
+            const uint32_t low = bytes[2] | (bytes[3] << 8);
+            return static_cast<int32_t>((high << 16) | low);
+        }
+        const uint16_t word = static_cast<uint16_t>(bytes[0] | (bytes[1] << 8));
+        return def.isSigned ? static_cast<int16_t>(word) : word;
+    }
+    return 0;
+}
+
+void SetGameVariable(const std::string& name, int64_t value)
+{
+    g_world.variables.SetInt(name, value);
+}
+
+void DrawArtText(const Starflight::Font& font, const std::string& text, Vector2 position, float pixelW,
+                 float pixelH, Color color)
+{
+    float x = position.x;
+    for (char c : text)
+    {
+        const Starflight::Glyph* glyph = font.Find(c);
+        if (!glyph)
+            continue;
+        for (int y = 0; y < font.height; ++y)
+        {
+            for (int gx = 0; gx < glyph->width; ++gx)
+            {
+                if (glyph->bits[static_cast<size_t>(y * glyph->width + gx)])
+                    DrawRectangleV(Vector2{ x + gx * pixelW, position.y + y * pixelH }, Vector2{ pixelW, pixelH }, color);
+            }
+        }
+        x += glyph->advance * pixelW;
+    }
+}
+
+float ArtTextWidth(const Starflight::Font& font, const std::string& text, float pixelW)
+{
+    float width = 0.0f;
+    for (char c : text)
+    {
+        const Starflight::Glyph* glyph = font.Find(c);
+        if (glyph)
+            width += glyph->advance * pixelW;
+    }
+    return width;
+}
+
+Texture2D PictureToTexture(const Starflight::Picture& picture)
+{
+    Image image = GenImageColor(picture.width, picture.height, BLANK);
+    for (int y = 0; y < picture.height; ++y)
+    {
+        for (int x = 0; x < picture.width; ++x)
+        {
+            const int color = picture.At(x, y);
+            if (color == Starflight::kTransparent)
+                continue;
+            uint8_t r = 0;
+            uint8_t g = 0;
+            uint8_t b = 0;
+            Starflight::DataArchive::EgaIndexToRgb(color, r, g, b);
+            ImageDrawPixel(&image, x, y, Color{ r, g, b, 255 });
+        }
+    }
+    Texture2D texture = LoadTextureFromImage(image);
+    SetTextureFilter(texture, TEXTURE_FILTER_POINT);
+    UnloadImage(image);
+    return texture;
+}
 
 namespace
 {

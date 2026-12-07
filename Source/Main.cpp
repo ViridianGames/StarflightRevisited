@@ -17,8 +17,14 @@
 #include <filesystem>
 
 #include "GameGlobals.h"
+#include "ArtState.h"
+#include "MainMenuState.h"
+#include "OperationsState.h"
+#include "StarportState.h"
+#include "ObjectTreeState.h"
 #include "PlanetScanState.h"
 #include "TitleState.h"
+#include "WarningState.h"
 
 #include "rlgl.h"
 
@@ -85,6 +91,30 @@ int main(int argv, char** argc)
 	PlanetScanState* planetScanState = new PlanetScanState();
 	planetScanState->Init("");
 	g_StateMachine->RegisterState(STATE_PLANETSCANSTATE, planetScanState, "PlanetScanState");
+
+	ObjectTreeState* objectTreeState = new ObjectTreeState();
+	objectTreeState->Init("");
+	g_StateMachine->RegisterState(STATE_OBJECTTREESTATE, objectTreeState, "ObjectTreeState");
+
+	ArtState* artState = new ArtState();
+	artState->Init("");
+	g_StateMachine->RegisterState(STATE_ARTSTATE, artState, "ArtState");
+
+	WarningState* warningState = new WarningState();
+	warningState->Init("");
+	g_StateMachine->RegisterState(STATE_WARNINGSTATE, warningState, "WarningState");
+
+	MainMenuState* mainMenuState = new MainMenuState();
+	mainMenuState->Init("");
+	g_StateMachine->RegisterState(STATE_MAINMENUSTATE, mainMenuState, "MainMenuState");
+
+	StarportState* starportState = new StarportState();
+	starportState->Init("");
+	g_StateMachine->RegisterState(STATE_STARPORTSTATE, starportState, "StarportState");
+
+	OperationsState* operationsState = new OperationsState();
+	operationsState->Init("");
+	g_StateMachine->RegisterState(STATE_OPERATIONSSTATE, operationsState, "OperationsState");
 
    g_StateMachine->MakeStateTransition(STATE_TITLESTATE);
 

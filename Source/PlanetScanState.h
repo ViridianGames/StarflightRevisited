@@ -39,7 +39,6 @@ private:
     Color HeightToScanColor(int8_t height, int species) const;
     void DrawLegendBar(float x, float y, float w, float h, int species) const;
 
-    Starflight::DataArchive m_archive;
     Starflight::PlanetGenerator m_generator;
     bool m_dataLoaded = false;
     std::string m_status;
