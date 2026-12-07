@@ -235,3 +235,17 @@
 /build/CMakeFiles/Progress/72
 /build/CMakeFiles/Progress/73
 /build/CMakeFiles/Progress/count.txt
+
+# Original Starflight files: players supply their own; never commit them.
+# Only the note telling players what to put here is tracked.
+/Redist/Data/starflight/*
+!/Redist/Data/starflight/STARFLT.TXT
+
+# Built programs, run logs and generated output.
+/Redist/starflightrevisited
+/Redist/starflightrevisited_debug
+/Redist/dump_planets
+/Redist/*.csv
+runlog.txt
+/build/
+/cmake-build-*/

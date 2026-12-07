@@ -1,81 +1,48 @@
+# Starflight Revisited
 
-Working Title: Starflight Revisited
-Genre: Turn-based Strategy + Real-time Tactics (Hybrid)
-Target Session Length: 90–120 minutes per campaign (with longer map options available)
-Aesthetic: Retro DOS-era style (limited vibrant color palette, low resolution, pixel fonts, oblique/overhead view similar to Dungeon Keeper or Shadow of the Horned Rat, MIDI-style music)
-Core Vision
-A relatively short and accessible medieval strategy game focused on conquering territory through a mix of strategic decision-making, optional castle building, and tactical real-time battles. The game should feel like a spiritual successor to Castles II and Lords of the Realm, but with better combat and less frustrating management systems.
-Core Fantasy:
-“I am a medieval lord expanding my power through conquest, smart positioning, and consolidating my gains with castles.”
-Game Structure
+A port and remaster of Binary Systems' **Starflight** (1986, DOS), built on the Geist engine (C++17, raylib).
 
-Overworld Layer: Turn-based map divided into regions. The player starts with at least one region. Resources are gathered and armies are moved here.
-Zoomed Layer: Real-time oblique/overhead view used for both castle building and combat.
-When two armies meet on the map, the game transitions into the real-time combat view.
+## Goals
 
-Management Layer
+1. **Faithful first.** Rebuild the game so it plays like the original: same galaxy, planets, crew, ship systems, aliens, conversations, combat, plot and timing.
+2. **Remaster second.** Once a system matches the original, a remastered presentation (higher resolution, new art, modern UI) can sit beside the classic one, with a toggle between them. Game logic stays separate from drawing so both can share it.
 
-Resources generate passively based on controlled territory (avoiding heavy per-county micromanagement like Lords of the Realm).
-Castles can “fortify” surrounding regions, reducing revolt risk and increasing resource production (inspired by Castles II).
-The player makes high-level strategic decisions rather than managing individual counties.
+## Ground rules
 
-Castle Building
+- **The player supplies the original game files.** Nothing from Starflight ships with the project. The data lives in `Redist/Data/starflight`:
+  - `STARFLT.COM`: the Forth core (the 54,183-byte build);
+  - `STARA.COM`: the data and the overlay modules;
+  - `STARB.COM`: the world object tree, which is also the save game.
+- **All code is our own.** Sebastian Macke's [starflight-reverse](https://github.com/s-macke/starflight-reverse) is the main reference for data formats, addresses and what each original routine does. It has no license, so it is read and understood, not copied. travisg's MIT-licensed [starflight](https://github.com/travisg/starflight) emulator runs the original and is used to compare behavior.
+- **Verify against the original.** Each decoder and system is checked against the original's output, as `dump_planets` does for the planet catalog and terrain.
 
-Players can design their own castles or use preset layouts (similar to the original Castles).
-Buildings include walls, gates, towers, moats, and a keep.
-Castles are rewarding but optional. A player should be able to win through aggressive conquest without building many, but castles should make long-term control easier and more stable.
+## Architecture
 
-Combat System
+- **Data layer.** It reads everything in STARA/STARB, starting with the INSTANCE object tree. The original keeps the whole world there, including the player's progress, and saving means writing the tree back. The live world model mirrors that tree.
+- **Game modes.** Each mode is a Geist state, matching the original's modules.
+- **Presentation.** Classic mode draws at the original resolution in the 16-color EGA palette, scaled by whole multiples. A remastered presentation comes later.
 
-Real-time with pause, group-based control.
-Small unit counts: 4–8 groups per side.
-Each “unit” represents a group of soldiers (roughly 10–15 men, or ~5 for knights).
-Player controls groups via flags (not individual soldiers).
-Strong emphasis on unit composition, positioning, and terrain.
-Defender gets a setup phase before battle.
-Player can pause at any time to issue new orders.
-Auto-battle option available.
-Battles should be significantly shorter than Total War battles.
+## Build order
 
-Example Combat Flow (from user):
-The player uses terrain (hill + bog), positions archers defensively with infantry screening, focuses fire, and uses knights for flanking. The goal is to reward smart play and positioning, allowing a smaller force to defeat a larger one through better tactics.
-Desired Order Types:
+1. **Data layer and viewers:**
+   - the full object tree;
+   - text and messages;
+   - pictures (ships, aliens, the starport) and fonts;
+   - save and load.
+2. **Starport:** crew personnel and training, ship configuration, the trade depot, the bank, operations and launch.
+3. **Space flight:** the solar system, hyperspace and the galaxy map, fuel and time, nebulae and flux.
+4. **Orbit and planets:** the orbital globe, landing, the terrain vehicle, minerals, life forms, scanning and cargo.
+5. **Crew roles:** science and sensors, analysis, engineering, medical, navigation and the captain's log.
+6. **Encounters:** alien ships, postures, communication and species behavior.
+7. **Combat:** weapons, shields and damage.
+8. **Story and events:** the flare, Endurium, the Crystal Planet, the Ancients and the ending.
+9. **Remaster pass.**
 
-Hold Position
-Attack Target
-Move to Location
-Possibly “Defend Area”
+## Current state
 
-Design Pillars (Approximate Breakdown)
- 
-text| Pillar | Focus | % of Gameplay | Notes |
-| --- | --- | --- | --- |
-| Strategy & Decision Making | High | ~50% | Overworld decisions, expansion, when to build vs attack |
-| Combat | Medium-High | ~30% | Tactical but relatively short real-time battles |
-| Castle Building | Medium | ~20% | Optional but strategically meaningful |
-Aesthetics & Tone
+- **`StarflightData`:** reads the STARA/STARB directory, the instance tree, the planet types, the Earth map and the color maps. Its catalog of 270 star systems and 811 planets matches the original.
+- **`PlanetGenerator`:** ports the original's MERCATOR-GEN terrain fractal and produces the same 48×24 maps from the same seeds.
+- **`PlanetScanState`:** browses the planets and shows their surface scans.
+- **`dump_planets`:** a command-line tool that checks the catalog and terrain.
 
-Strong retro DOS aesthetic
-Limited but vibrant color palette
-Oblique/overhead perspective
-Pixel fonts and retro UI
-MIDI-style / tracker music
-
-Target Experience
-
-Approachable but not simplistic
-Strategic depth without overwhelming complexity
-Satisfying combat that rewards positioning and composition
-Shorter, more focused campaigns than modern grand strategy games
-Castle building as a meaningful strategic tool, not mandatory
-
-Open Questions / Areas to Define
-
-Exact resource system and how castles modify it
-Full list of unit types
-Default unit behavior when not given orders
-Morale / routing system
-How detailed siege combat should be
-Whether there should be any hero/leader units
-Diplomacy features (if any)
-Progression between campaigns (if any)
+See `Source/STARFLIGHT_DATA.md` for the data format notes.

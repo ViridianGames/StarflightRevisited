@@ -16,16 +16,9 @@
 #include <memory>
 #include <filesystem>
 
-#include "llimits.h"
-#include "CampaignSetupConfig.h"
 #include "GameGlobals.h"
-#include "PlayerTasksConfig.h"
-#include "LittlePeopleSprites.h"
-#include "MapTilesSprites.h"
 #include "PlanetScanState.h"
-#include "RegionMinimap.h"
-#include "RegionView.h"
-#include "TerrainTextures.h"
+#include "TitleState.h"
 
 #include "rlgl.h"
 
@@ -83,26 +76,11 @@ int main(int argv, char** argc)
 	g_drawScale = g_Engine->GetInputScale();
 
 	InitGameFonts();
-	g_CampaignSetupScreenConfig.LoadDefaults();
-	g_PlayerTasksConfig.LoadDefaults();
-
-	InitTerrainTextures();
-	InitLittlePeopleSprites();
-	InitMapTilesSprites();
-	g_RegionView.Init();
 
    // Create and register states
    TitleState* titleState = new TitleState();
    titleState->Init("");
    g_StateMachine->RegisterState(STATE_TITLESTATE, titleState, "TitleState");
-
-	MainState* mainState = new MainState();
-	mainState->Init("");
-	g_StateMachine->RegisterState(STATE_MAINSTATE, mainState, "MainState");
-
-	OptionsState* optionsState = new OptionsState();
-	optionsState->Init("");
-	g_StateMachine->RegisterState(STATE_OPTIONSSTATE, optionsState, "OptionsState");
 
 	PlanetScanState* planetScanState = new PlanetScanState();
 	planetScanState->Init("");
@@ -119,9 +97,6 @@ int main(int argv, char** argc)
 
    // Cleanup
    ShutdownGameFonts();
-   ShutdownLittlePeopleSprites();
-   ShutdownTerrainTextures();
-   g_RegionMinimap.Shutdown();
    g_Engine->Shutdown();
 
    return 0;

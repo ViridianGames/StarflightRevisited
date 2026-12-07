@@ -132,31 +132,11 @@ set(GEIST_SOURCES
 # Project Sources
 # ============================================================================
 set(PROJECT_SOURCES
-        #Source/ArrangeSprites.cpp
-        Source/CampaignSetupConfig.cpp
-        Source/CastleParts.cpp
-        Source/CastleDesignState.cpp
-        Source/CombatEnvironment.cpp
-        Source/CombatState.cpp
-        Source/CombatUnits.cpp
         Source/GameGlobals.cpp
-        Source/LittlePeopleSprites.cpp
-        Source/MapTilesSprites.cpp
         Source/Main.cpp
-        Source/MainState.cpp
-        Source/OverworldMap.cpp
         Source/PlanetGenerator.cpp
         Source/PlanetScanState.cpp
-        Source/Player.cpp
-        Source/PlayerTasksConfig.cpp
-        Source/OptionsState.cpp
-        Source/RegionMinimap.cpp
-        Source/RegionUILayout.cpp
-        Source/RegionTerrainMesh.cpp
-        Source/RegionView.cpp
-        Source/SetupGameState.cpp
         Source/StarflightData.cpp
-        Source/TerrainTextures.cpp
         Source/TitleState.cpp
 )
 
@@ -211,7 +191,7 @@ target_compile_definitions(StarflightRevisited PRIVATE
         $<$<CONFIG:Release>:RELEASE_MODE>
 )
 
-# Redist setup (unchanged)
+# Redist setup
 set(REDIST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Redist")
 
 set_target_properties(StarflightRevisited PROPERTIES
@@ -228,37 +208,5 @@ else()
             OUTPUT_NAME_RELEASE "starflightrevisited"
     )
 endif()
-
-add_custom_command(TARGET StarflightRevisited POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${REDIST_DIR}/Data"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/Data/campaign_setup.json"
-        "${REDIST_DIR}/Data/campaign_setup.json"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/Data/player_tasks.json"
-        "${REDIST_DIR}/Data/player_tasks.json"
-        COMMENT "Copying campaign setup data to Redist folder"
-)
-
-# Asset copy
-#add_custom_command(TARGET StarflightRevisited POST_BUILD
-#//        COMMAND ${CMAKE_COMMAND} -E make_directory "${REDIST_DIR}/assets"
-#//        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-##//        "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-#//        "${REDIST_DIR}/assets"
-#//        COMMENT "Copying assets to Redist folder"
-#//)
-
-#add_executable(ArrangeSprites Redist/tools/arrange_sprites.cpp)
-#target_include_directories(ArrangeSprites PRIVATE ${GEIST_DIR}/ThirdParty/raylib/include ${RAYLIB_EXTERNAL_INCLUDE})
-#target_link_libraries(ArrangeSprites PRIVATE raylib)
-#if(WIN32)
-#    target_link_libraries(ArrangeSprites PRIVATE winmm)
-#    set_target_properties(ArrangeSprites PROPERTIES
-#        RUNTIME_OUTPUT_DIRECTORY "${REDIST_DIR}/tools"
-#        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${REDIST_DIR}/tools"
-#        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${REDIST_DIR}/tools"
-#    )
-#endif()
 
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT StarflightRevisited)

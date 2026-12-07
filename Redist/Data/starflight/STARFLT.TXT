@@ -1,0 +1,1 @@
+Please place your original STARFLT.COM, STARA.COM, and STARB.COM files into this folder.  Starflight Revisited will not run without them.

@@ -2,7 +2,6 @@
 
 #include "../Geist/Source/Engine.h"
 #include "../Geist/Source/Globals.h"
-#include "../Geist/Source/ResourceManager.h"
 #include "../Geist/Source/StateMachine.h"
 
 #include "GameGlobals.h"
@@ -11,7 +10,8 @@ using namespace std;
 
 namespace
 {
-    constexpr const char* TITLE_BACKGROUND_PATH = "Images/title_near_final_480x270.png";
+    constexpr int STAR_COUNT = 220;
+    constexpr unsigned int STAR_SEED = 1986;
     constexpr float TITLE_FONT_DRAW_SIZE = 36.0f;
     constexpr float TITLE_LINE_SPACING = 2.0f;
     constexpr float SHORTCUT_BOTTOM_MARGIN = 10.0f;
@@ -36,9 +36,25 @@ namespace
 
 void TitleState::Init(const std::string& /*configfile*/)
 {
-    g_ResourceManager->AddTexture(TITLE_BACKGROUND_PATH, false);
-    if (Texture* texture = g_ResourceManager->GetTexture(TITLE_BACKGROUND_PATH, false))
-        SetTextureFilter(*texture, TEXTURE_FILTER_POINT);
+    // A fixed starfield in the EGA greys and white, the same every run.
+    const Color shades[] = { DARKGRAY, GRAY, LIGHTGRAY, WHITE };
+    unsigned int seed = STAR_SEED;
+    auto next = [&seed]()
+    {
+        seed = seed * 1103515245u + 12345u;
+        return (seed >> 16) & 0x7fff;
+    };
+
+    m_Stars.clear();
+    m_Stars.reserve(STAR_COUNT);
+    for (int i = 0; i < STAR_COUNT; ++i)
+    {
+        Star star;
+        star.m_Position.x = static_cast<float>(next() % static_cast<unsigned int>(g_Engine->m_RenderWidth));
+        star.m_Position.y = static_cast<float>(next() % static_cast<unsigned int>(g_Engine->m_RenderHeight));
+        star.m_Color = shades[next() % 4];
+        m_Stars.push_back(star);
+    }
 }
 
 void TitleState::Shutdown()
@@ -64,36 +80,20 @@ void TitleState::Update()
 
 void TitleState::Draw()
 {
-    if (Texture* texture = g_ResourceManager->GetTexture(TITLE_BACKGROUND_PATH, false))
-    {
-        if (texture->id != 0)
-        {
-            const Rectangle source{
-                0.0f,
-                0.0f,
-                static_cast<float>(texture->width),
-                static_cast<float>(texture->height)
-            };
-            const Rectangle dest{
-                0.0f,
-                0.0f,
-                static_cast<float>(g_Engine->m_RenderWidth),
-                static_cast<float>(g_Engine->m_RenderHeight)
-            };
-            DrawTexturePro(*texture, source, dest, Vector2{ 0.0f, 0.0f }, 0.0f, WHITE);
-        }
-    }
+    ClearBackground(BLACK);
+    for (const Star& star : m_Stars)
+        DrawPixelV(star.m_Position, star.m_Color);
 
-    const float quarterCenterX = static_cast<float>(g_Engine->m_RenderWidth) * 0.25f;
-    const float quarterCenterY = static_cast<float>(g_Engine->m_RenderHeight) * 0.25f;
+    const float titleCenterX = static_cast<float>(g_Engine->m_RenderWidth) * 0.5f;
+    const float titleCenterY = static_cast<float>(g_Engine->m_RenderHeight) * 0.33f;
     const float titleLineHeight = TITLE_FONT_DRAW_SIZE + TITLE_LINE_SPACING;
     const float titleBlockHeight = titleLineHeight * 2.0f;
-    const float titleStartY = quarterCenterY - titleBlockHeight * 0.5f;
+    const float titleStartY = titleCenterY - titleBlockHeight * 0.5f;
 
     DrawOutlinedTextCentered(
         g_font,
         "Starflight",
-        quarterCenterX,
+        titleCenterX,
         titleStartY,
         TITLE_FONT_DRAW_SIZE,
         1,
@@ -101,7 +101,7 @@ void TitleState::Draw()
     DrawOutlinedTextCentered(
         g_font,
         "Revisited",
-        quarterCenterX,
+        titleCenterX,
         titleStartY + titleLineHeight,
         TITLE_FONT_DRAW_SIZE,
         1,

@@ -5,9 +5,13 @@
 Place original Starflight 1 data here (copied from a GOG/DOS install):
 
 ```
+Redist/Data/starflight/STARFLT.COM   (the 54,183-byte build)
 Redist/Data/starflight/STARA.COM
 Redist/Data/starflight/STARB.COM
 ```
+
+`STARFLT.COM` is the Forth core. Its addresses match the starflight-reverse
+analysis, and it is the build the travisg emulator accepts.
 
 ## What we parse
 
