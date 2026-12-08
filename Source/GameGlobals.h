@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 enum GameStates
 {
@@ -23,6 +24,12 @@ enum GameStates
     STATE_MAINMENUSTATE,
     STATE_STARPORTSTATE,
     STATE_OPERATIONSSTATE,
+    STATE_BANKSTATE,
+    STATE_PERSONNELSTATE,
+    STATE_CREWASSIGNMENTSTATE,
+    STATE_TRADEDEPOTSTATE,
+    STATE_SHIPCONFIGSTATE,
+    STATE_PREFLIGHTSTATE,
     STATE_LASTSTATE
 };
 
@@ -73,6 +80,22 @@ bool AutoSave(const std::string& reason, std::string& status);
 // STARFLT.COM; the game in progress keeps them in g_world.variables.
 int64_t GameVariable(const std::string& name);
 void SetGameVariable(const std::string& name, int64_t value);
+
+// Object tree helpers for the game in progress (g_world.data).
+// The class number of a class by its DIRECTORY name ("BANK", "CREWMEMBER"), -1 if none.
+int ClassIdByName(const std::string& name);
+// The first instance of a class, in tree order (the original keeps such
+// singletons in variables: *BANK, *SHIP ...). STARB offset, 0 if none.
+int FindInstanceOfClass(const std::string& className);
+// The first child of 'parentOffset' of a class (and species, unless -1); 0 if none.
+int FindChild(int parentOffset, const std::string& className, int species = -1);
+// The children of an instance, as STARB offsets, in order.
+std::vector<int> ChildOffsets(int parentOffset);
+// Little-endian words and Forth doubles (high cell first) in instance data.
+int ReadWord(const uint8_t* bytes);
+void WriteWord(uint8_t* bytes, int value);
+int64_t ReadDouble(const uint8_t* bytes);
+void WriteDouble(uint8_t* bytes, int64_t value);
 
 // The original's pictures, icons and fonts, decoded on first use (loads the
 // data first if it isn't loaded).

@@ -36,7 +36,21 @@ void PixelScreen::Xor(int x, int y, int color)
         At(x, y) = static_cast<uint8_t>((At(x, y) ^ color) & 0x0F);
 }
 
-void PixelScreen::Line(int x1, int y1, int x2, int y2, int color)
+void PixelScreen::Bitmap(const uint8_t* bits, int width, int height, int x, int top, int color, bool xorMode)
+{
+    for (int i = 0; i < width * height; ++i)
+    {
+        const int word = bits[(i / 16) * 2] | (bits[(i / 16) * 2 + 1] << 8);
+        if ((word & (1 << (15 - i % 16))) == 0)
+            continue;
+        if (xorMode)
+            Xor(x + i % width, top - i / width, color);
+        else
+            Set(x + i % width, top - i / width, color);
+    }
+}
+
+void PixelScreen::Line(int x1, int y1, int x2, int y2, int color, bool xorMode)
 {
     const int dx = std::abs(x2 - x1);
     const int dy = std::abs(y2 - y1);
@@ -45,7 +59,10 @@ void PixelScreen::Line(int x1, int y1, int x2, int y2, int color)
     int error = dx - dy;
     for (;;)
     {
-        Set(x1, y1, color);
+        if (xorMode)
+            Xor(x1, y1, color);
+        else
+            Set(x1, y1, color);
         if (x1 == x2 && y1 == y2)
             break;
         const int twice = error * 2;
@@ -80,7 +97,7 @@ void PixelScreen::XorBlock(int x, int top, int width, int height, int color)
     }
 }
 
-int PixelScreen::Text(const Starflight::Font& font, int x, int top, const std::string& text, int color)
+int PixelScreen::Text(const Starflight::Font& font, int x, int top, const std::string& text, int color, bool xorMode)
 {
     for (char c : text)
     {
@@ -91,13 +108,30 @@ int PixelScreen::Text(const Starflight::Font& font, int x, int top, const std::s
         {
             for (int column = 0; column < glyph->width; ++column)
             {
-                if (glyph->bits[static_cast<size_t>(row * glyph->width + column)])
+                if (!glyph->bits[static_cast<size_t>(row * glyph->width + column)])
+                    continue;
+                if (xorMode)
+                    Xor(x + column, top - row, color);
+                else
                     Set(x + column, top - row, color);
             }
         }
         x += glyph->advance;
     }
     return x;
+}
+
+void PixelScreen::Picture(const Starflight::Picture& picture, int x, int top)
+{
+    for (int row = 0; row < picture.height; ++row)
+    {
+        for (int column = 0; column < picture.width; ++column)
+        {
+            const int color = picture.At(column, row);
+            if (color != Starflight::kTransparent)
+                Set(x + column, top - row, color);
+        }
+    }
 }
 
 void PixelScreen::CopyBlock(int fromLeft, int fromTop, int fromRight, int fromBottom, int toLeft, int toTop)

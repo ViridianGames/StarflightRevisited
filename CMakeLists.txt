@@ -133,21 +133,29 @@ set(GEIST_SOURCES
 # ============================================================================
 set(PROJECT_SOURCES
         Source/ArtState.cpp
+        Source/Bank.cpp
+        Source/BankState.cpp
+        Source/CrewAssignmentState.cpp
         Source/GameGlobals.cpp
         Source/GameMenu.cpp
         Source/Main.cpp
         Source/MainMenuState.cpp
         Source/ObjectTreeState.cpp
         Source/OperationsState.cpp
+        Source/PersonnelState.cpp
         Source/PixelScreen.cpp
+        Source/PreflightState.cpp
         Source/PlanetGenerator.cpp
         Source/PlanetScanState.cpp
+        Source/RoomState.cpp
         Source/SaveGame.cpp
+        Source/ShipConfigState.cpp
         Source/StarflightArt.cpp
         Source/StarflightData.cpp
         Source/StarflightFields.cpp
         Source/StarportState.cpp
         Source/TitleState.cpp
+        Source/TradeDepotState.cpp
         Source/WarningState.cpp
 )
 

@@ -86,6 +86,199 @@ bool DataArchive::Load(const std::string& starfltPath, const std::string& staraP
     return Reparse();
 }
 
+bool DataArchive::ReparseTree()
+{
+    m_instances.clear();
+    m_instanceByOffset.clear();
+    return ParseInstanceTree();
+}
+
+namespace
+{
+    constexpr int kNewSpaceAddress = 0x1000; // VANEWSPACE: next free byte, then the end of the space
+    constexpr int kInactiveAddress = 0x1032; // INACTIVE: deleted instances, kept for reuse
+    constexpr int kFragmentClass = 0x30;     // a filler for the end of a block (a STRING)
+
+    void Write24(uint8_t* p, int value)
+    {
+        p[0] = static_cast<uint8_t>(value & 0xFF);
+        p[1] = static_cast<uint8_t>((value >> 8) & 0xFF);
+        p[2] = static_cast<uint8_t>((value >> 16) & 0xFF);
+    }
+}
+
+uint8_t* DataArchive::MutableInstanceBytes(int offset)
+{
+    if (offset <= 0 || offset + kInstanceHeaderSize > static_cast<int>(m_starb.size()))
+        return nullptr;
+    return m_starb.data() + offset;
+}
+
+int DataArchive::ParentOffset(int offset) const
+{
+    const int index = InstanceIndex(offset);
+    if (index < 0)
+        return 0;
+    const int parent = m_instances[static_cast<size_t>(index)].parent;
+    return parent < 0 ? 0 : m_instances[static_cast<size_t>(parent)].offset;
+}
+
+void DataArchive::InsertFirstChild(int parentOffset, int childOffset)
+{
+    uint8_t* parent = MutableInstanceBytes(parentOffset);
+    uint8_t* child = MutableInstanceBytes(childOffset);
+    if (!parent || !child)
+        return;
+    const int first = static_cast<int>(Read24(parent + 6));
+    if (first == 0)
+    {
+        Write24(child + 0, childOffset);
+        Write24(child + 3, childOffset);
+    }
+    else
+    {
+        uint8_t* firstBytes = MutableInstanceBytes(first);
+        const int last = static_cast<int>(Read24(firstBytes + 3));
+        Write24(child + 0, first);
+        Write24(child + 3, last);
+        Write24(MutableInstanceBytes(last) + 0, childOffset);
+        Write24(firstBytes + 3, childOffset);
+    }
+    Write24(parent + 6, childOffset);
+    ReparseTree();
+}
+
+void DataArchive::AppendChild(int parentOffset, int childOffset)
+{
+    uint8_t* parent = MutableInstanceBytes(parentOffset);
+    uint8_t* child = MutableInstanceBytes(childOffset);
+    if (!parent || !child)
+        return;
+    const int first = static_cast<int>(Read24(parent + 6));
+    if (first == 0)
+    {
+        InsertFirstChild(parentOffset, childOffset);
+        return;
+    }
+    // <INSERT before the first child: the end of the circular list.
+    uint8_t* firstBytes = MutableInstanceBytes(first);
+    const int last = static_cast<int>(Read24(firstBytes + 3));
+    Write24(child + 0, first);
+    Write24(child + 3, last);
+    Write24(MutableInstanceBytes(last) + 0, childOffset);
+    Write24(firstBytes + 3, childOffset);
+    ReparseTree();
+}
+
+void DataArchive::ExtractInstance(int offset)
+{
+    uint8_t* node = MutableInstanceBytes(offset);
+    const int parentOffset = ParentOffset(offset);
+    uint8_t* parent = MutableInstanceBytes(parentOffset);
+    if (!node || !parent)
+        return;
+    const int sib = static_cast<int>(Read24(node + 0));
+    const int prev = static_cast<int>(Read24(node + 3));
+    if (sib == offset)
+    {
+        Write24(parent + 6, 0);
+    }
+    else
+    {
+        Write24(MutableInstanceBytes(prev) + 0, sib);
+        Write24(MutableInstanceBytes(sib) + 3, prev);
+        if (static_cast<int>(Read24(parent + 6)) == offset)
+            Write24(parent + 6, sib);
+    }
+    Write24(node + 0, 0);
+    Write24(node + 3, 0);
+    ReparseTree();
+}
+
+void DataArchive::DeleteInstance(int offset)
+{
+    const int index = InstanceIndex(offset);
+    if (index < 0)
+        return;
+    // Everything under it goes too, deepest first.
+    for (int child : Children(index))
+        DeleteInstance(m_instances[static_cast<size_t>(child)].offset);
+    const int size = InstanceSize(m_instances[static_cast<size_t>(InstanceIndex(offset))]) - kInstanceHeaderSize;
+    ExtractInstance(offset);
+    uint8_t* node = MutableInstanceBytes(offset);
+    if (!node)
+        return;
+    // >INACTIVE: the species becomes the free size.
+    node[10] = static_cast<uint8_t>(size);
+    Write24(node + 6, 0);
+    InsertFirstChild(kInactiveAddress, offset);
+}
+
+void DataArchive::DiscardInstance(int offset)
+{
+    uint8_t* node = MutableInstanceBytes(offset);
+    if (!node)
+        return;
+    node[10] = static_cast<uint8_t>(ClassDataSize(node[9]));
+    Write24(node + 6, 0);
+    InsertFirstChild(kInactiveAddress, offset);
+}
+
+int DataArchive::CreateInstance(int classId, int species)
+{
+    const int size = ClassDataSize(classId);
+    int offset = 0;
+
+    // TRY-INACTIVE: a deleted instance of the same size.
+    const int inactive = InstanceIndex(kInactiveAddress);
+    if (inactive >= 0)
+    {
+        for (int child : Children(inactive))
+        {
+            const InstanceNode& node = m_instances[static_cast<size_t>(child)];
+            if (node.species == static_cast<uint8_t>(size) && node.children == 0)
+            {
+                offset = node.offset;
+                ExtractInstance(offset);
+                break;
+            }
+        }
+    }
+
+    // TRY-NEWSPACE: the next free bytes, starting a new block (and leaving
+    // the old block's end as a filler) when the instance would cross one.
+    if (offset == 0)
+    {
+        uint8_t* space = m_starb.data() + kNewSpaceAddress;
+        int next = static_cast<int>(Read24(space));
+        const int end = static_cast<int>(Read24(space + 3));
+        const int blockSpace = 0x400 - (next % 0x400);
+        if (blockSpace < size + kInstanceHeaderSize)
+        {
+            if (blockSpace > kInstanceHeaderSize && next + blockSpace <= static_cast<int>(m_starb.size()))
+            {
+                uint8_t* filler = m_starb.data() + next;
+                std::fill(filler, filler + blockSpace, 0);
+                filler[kInstanceHeaderSize] = static_cast<uint8_t>(blockSpace - kInstanceHeaderSize - 1);
+                filler[9] = kFragmentClass;
+                filler[10] = static_cast<uint8_t>(blockSpace - kInstanceHeaderSize);
+                InsertFirstChild(kInactiveAddress, next);
+            }
+            next += blockSpace;
+        }
+        if (next + size + kInstanceHeaderSize > end || next + size + kInstanceHeaderSize > static_cast<int>(m_starb.size()))
+            return 0;
+        offset = next;
+        Write24(space, next + size + kInstanceHeaderSize);
+    }
+
+    uint8_t* bytes = m_starb.data() + offset;
+    std::fill(bytes, bytes + kInstanceHeaderSize + size, 0);
+    bytes[9] = static_cast<uint8_t>(classId);
+    bytes[10] = static_cast<uint8_t>(species);
+    return offset;
+}
+
 bool DataArchive::Reparse()
 {
     m_error.clear();
@@ -406,6 +599,19 @@ int DataArchive::RecordSize(int classId) const
     if (classId < 0 || classId >= static_cast<int>(m_dir.size()))
         return 0;
     return m_dir[static_cast<size_t>(classId)].blocksize;
+}
+
+uint8_t* DataArchive::MutableRecordBytes(int classId, int record)
+{
+    const uint8_t* bytes = RecordBytes(classId, record);
+    if (!bytes)
+        return nullptr;
+    // RecordBytes points into m_stara or m_starb; find which, writably.
+    if (!m_stara.empty() && bytes >= m_stara.data() && bytes < m_stara.data() + m_stara.size())
+        return m_stara.data() + (bytes - m_stara.data());
+    if (!m_starb.empty() && bytes >= m_starb.data() && bytes < m_starb.data() + m_starb.size())
+        return m_starb.data() + (bytes - m_starb.data());
+    return nullptr;
 }
 
 const uint8_t* DataArchive::RecordBytes(int classId, int record) const

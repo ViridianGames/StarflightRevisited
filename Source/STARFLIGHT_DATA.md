@@ -164,3 +164,12 @@ PPMs show greyscale height on top and a simple land/sea false-color strip below.
 - `Source/tools/dump_instances.cpp` — prints the object tree (`--tree`), all text (`--text`), every
   instance's fields (`--fields`), every class record (`--records`) and the bytes not decoded yet (`--unknown`)
 - `Source/ObjectTreeState.cpp` — in-game object tree browser (O on the title screen)
+
+## The starport's data
+
+- **Instances.** New instances come from the INACTIVE list (at 0x1032 in STARB; a deleted instance's species is its data size) or from the free space whose next byte and end are the 24-bit words at STARB 0x1000 and 0x1003 (VANEWSPACE). An instance never crosses a 1024-byte block: the rest of a block becomes a STRING filler on the INACTIVE list.
+- **BANK:** MASTERBALANCE (0x0b, the booked balance) and BALANCE (0x0f, the working balance), Forth doubles; TFLAG (0x13) marks a change to book. Each BANK-TRANS child holds T-AMT (0x0b, the booked balance minus the new one, so money in is negative) and T-DATE (0x0f); its species is the kind (the BANK-TRANS records: FINE, SHIP CONFIGURATION, TRADE DEPOT, BONUS, PERSONNEL, INTEREST, GAME PURCHASE). Nine are kept.
+- **CREWMEMBER** (the 25 PERSONNEL children): name (counted, 0x0b), five skills (0x1a-0x1e), vitality (0x1f), status (0x20: bit 0 on file, bit 1 dead, bit 3 at a post), file number (0x22); the race is the species. CREWMEMBER records: race name, starting skills (0x08), maximum skills (0x0d), learning rate (0x12), durability (0x13). PSTATS records: type, average height and weight.
+- **ASSIGN-CREW:** six 24-bit pointers at 0x11: captain, science officer, navigator, engineer, communications, doctor.
+- **SHIP:** each part is a word, condition (low byte, %) and class (high byte, low three bits): armor 0x11, engine 0x13, sensors 0x15, communications 0x17, shields 0x19, missile launcher 0x1b, laser 0x1d; cargo pods 0x1f (a bit per pod, 16); acceleration 0x25; mass 0x27; shield points 0x30; armor points 0x32; name 0x34 (counted); free cargo space 0x43 (tenths of a cubic meter; a pod adds 50 m3).
+- **Goods:** the ship's hold is SHIP's BOX of species 0x17, the depot's stock TRADE-DEPOT's BOX of species 0x16; inside, a BOX per kind (0x0a elements, 0x0f artifacts, 0x0e specimens). An ELEMENT's quantity (0x0b) is in tenths of a cubic meter; ELEM-VAL (record 0x10) is the price of a tenth. ARTIFACT records: name, analysis text (0x18, an ANALYZE-TEXT record of five 38-character lines), volume (0x19, tenths), value (0x1b), analysed flag (0x1d; the game sets it).

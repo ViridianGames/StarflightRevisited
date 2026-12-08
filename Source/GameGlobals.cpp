@@ -183,6 +183,8 @@ namespace
         { "WMSG", 0x5C53, 2, false },     // the mission is complete
         { "?>OP", 0x5CCE, 2, false },     // go straight to Operations' evaluations
         { "TOWFINE", 0x6116, 4, true },   // the towing charge (MU)
+        { "PORTDAT", 0x5B12, 2, false },  // the stardate interest was last paid
+        { "?REPAIR", 0x5B7D, 2, false },  // the ship needs repair
     };
 }
 
@@ -212,6 +214,76 @@ int64_t GameVariable(const std::string& name)
 void SetGameVariable(const std::string& name, int64_t value)
 {
     g_world.variables.SetInt(name, value);
+}
+
+int ClassIdByName(const std::string& name)
+{
+    const Starflight::DataArchive& data = g_world.data;
+    for (int i = 0; i < static_cast<int>(data.Directory().size()); ++i)
+    {
+        if (data.ClassName(i) == name)
+            return i;
+    }
+    return -1;
+}
+
+int FindInstanceOfClass(const std::string& className)
+{
+    const Starflight::DataArchive& data = g_world.data;
+    const int classId = ClassIdByName(className);
+    for (const Starflight::InstanceNode& node : data.Instances())
+    {
+        if (node.classId == classId)
+            return node.offset;
+    }
+    return 0;
+}
+
+std::vector<int> ChildOffsets(int parentOffset)
+{
+    const Starflight::DataArchive& data = g_world.data;
+    std::vector<int> offsets;
+    for (int child : data.Children(data.InstanceIndex(parentOffset)))
+        offsets.push_back(data.Instances()[static_cast<size_t>(child)].offset);
+    return offsets;
+}
+
+int FindChild(int parentOffset, const std::string& className, int species)
+{
+    const Starflight::DataArchive& data = g_world.data;
+    const int classId = ClassIdByName(className);
+    for (int child : data.Children(data.InstanceIndex(parentOffset)))
+    {
+        const Starflight::InstanceNode& node = data.Instances()[static_cast<size_t>(child)];
+        if (node.classId == classId && (species < 0 || node.species == species))
+            return node.offset;
+    }
+    return 0;
+}
+
+int ReadWord(const uint8_t* bytes)
+{
+    return bytes[0] | (bytes[1] << 8);
+}
+
+void WriteWord(uint8_t* bytes, int value)
+{
+    bytes[0] = static_cast<uint8_t>(value & 0xFF);
+    bytes[1] = static_cast<uint8_t>((value >> 8) & 0xFF);
+}
+
+int64_t ReadDouble(const uint8_t* bytes)
+{
+    const uint32_t high = static_cast<uint32_t>(ReadWord(bytes));
+    const uint32_t low = static_cast<uint32_t>(ReadWord(bytes + 2));
+    return static_cast<int32_t>((high << 16) | low);
+}
+
+void WriteDouble(uint8_t* bytes, int64_t value)
+{
+    const uint32_t bits = static_cast<uint32_t>(static_cast<int32_t>(value));
+    WriteWord(bytes, static_cast<int>(bits >> 16));
+    WriteWord(bytes + 2, static_cast<int>(bits & 0xFFFF));
 }
 
 void DrawArtText(const Starflight::Font& font, const std::string& text, Vector2 position, float pixelW,

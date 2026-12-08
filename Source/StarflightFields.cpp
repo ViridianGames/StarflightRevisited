@@ -64,15 +64,15 @@ namespace
 
         layouts.push_back({ kClassCrewmember, "A crew member (instance) and a race's attributes (record).", "", false,
                             {
-                                { 0x0b, 15, T::Text, "^NAME", "crew member's name" },
+                                { 0x0b, 15, T::CountedText, "^NAME", "crew member's name" },
                                 { 0x1a, 1, T::Unsigned, "^SCI", "science skill" },
                                 { 0x1b, 1, T::Unsigned, "^NAV", "navigation skill" },
                                 { 0x1c, 1, T::Unsigned, "^ENG", "engineering skill" },
                                 { 0x1d, 1, T::Unsigned, "^CMC", "communications skill" },
                                 { 0x1e, 1, T::Unsigned, "^MED", "medical skill" },
                                 { 0x1f, 1, T::Unsigned, "^VIT", "vitality (health)" },
-                                { 0x20, 2, T::Unsigned, "^STA", "status" },
-                                { 0x22, 1, T::RecordRef, "CREWFILE#", "race", nullptr, kClassCrewmember },
+                                { 0x20, 2, T::Unsigned, "^STA", "status: bit 0 on file, bit 1 dead (the race is the species)" },
+                                { 0x22, 1, T::Unsigned, "CREWFILE#", "personnel file number (0-24)" },
                             },
                             {
                                 { 0x00, 8, T::CountedText, "^RACE", "race name" },

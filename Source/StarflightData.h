@@ -119,6 +119,33 @@ public:
     std::vector<uint8_t>& MutableStara() { return m_stara; }
     std::vector<uint8_t>& MutableStarb() { return m_starb; }
     bool Reparse();
+    // Rebuilds only the object tree (after instances are created, moved or
+    // deleted); much quicker than Reparse().
+    bool ReparseTree();
+
+    // Changing the object tree, as the original's instance words do. Offsets
+    // are STARB offsets; each call keeps Instances() up to date.
+    //
+    // CreateInstance (ICREATE): a new, unlinked instance of the class, its
+    // data zeroed. It reuses a deleted instance of the same size from the
+    // INACTIVE list, or takes new space as the original allocator does
+    // (never across a 1024-byte block). 0 if the world is full.
+    int CreateInstance(int classId, int species);
+    // *CREATE's placement: 'child' becomes the parent's last child.
+    void AppendChild(int parentOffset, int childOffset);
+    // IINSERT: 'child' becomes the parent's first child.
+    void InsertFirstChild(int parentOffset, int childOffset);
+    // IEXTRACT: takes the instance out of its parent's list.
+    void ExtractInstance(int offset);
+    // IDELETE: takes the instance out and gives it and everything under it
+    // to the INACTIVE list for reuse.
+    void DeleteInstance(int offset);
+    // >INACTIVE for an instance already taken out of the tree.
+    void DiscardInstance(int offset);
+    // The parent of the instance at 'offset' (0 at the top level).
+    int ParentOffset(int offset) const;
+    // A writable view of an instance's bytes (header included).
+    uint8_t* MutableInstanceBytes(int offset);
 
     const std::vector<DirEntry>& Directory() const { return m_dir; }
     const std::vector<InstanceNode>& Instances() const { return m_instances; }
@@ -137,6 +164,9 @@ public:
     int RecordCount(int classId) const;
     int RecordSize(int classId) const;
     const uint8_t* RecordBytes(int classId, int record) const; // nullptr if out of range
+    // The same record, writable (the game changes a few records as it goes,
+    // such as an artifact once analysed).
+    uint8_t* MutableRecordBytes(int classId, int record);
 
     // STRING records.
     bool IsCompressedString(const InstanceNode& node) const;

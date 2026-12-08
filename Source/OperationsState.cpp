@@ -3,6 +3,7 @@
 #include "../Geist/Source/Engine.h"
 #include "../Geist/Source/Globals.h"
 #include "../Geist/Source/StateMachine.h"
+#include "Bank.h"
 #include "GameGlobals.h"
 
 #include <algorithm>
@@ -702,11 +703,15 @@ void OperationsState::StartEvaluation()
     SetGameVariable("?EVAL", 0);
     SetGameVariable("?>OP", 0);
 
-    // The bank is not built yet: the fines and the bonus below are shown
-    // but not yet taken from or paid into the player's account.
+    // WF02B: each fine is booked with the bank as a FINE.
     if (GameVariable("?TV") == 0)
     {
-        QueueSupplemental(kTvSubject, kTvText, [this]() { SetGameVariable("?TV", 1); });
+        QueueSupplemental(kTvSubject, kTvText,
+                          []()
+                          {
+                              Bank::Charge(-10000, Bank::kFine);
+                              SetGameVariable("?TV", 1);
+                          });
     }
     if (GameVariable("?RECALL") != 0)
     {
@@ -721,6 +726,7 @@ void OperationsState::StartEvaluation()
                                                       Ega(kBlack));
                               m_Screen.Text(g_starflightArt.GetFont(1), m_TextX, 0xB4 - m_Row * 7, Text(kTowMu),
                                             Ega(kBlack));
+                              Bank::Charge(-GameVariable("TOWFINE"), Bank::kFine);
                               SetGameVariable("?RECALL", 0);
                           });
     }

@@ -18,12 +18,18 @@
 
 #include "GameGlobals.h"
 #include "ArtState.h"
+#include "BankState.h"
+#include "CrewAssignmentState.h"
 #include "MainMenuState.h"
 #include "OperationsState.h"
+#include "PersonnelState.h"
+#include "PreflightState.h"
+#include "ShipConfigState.h"
 #include "StarportState.h"
 #include "ObjectTreeState.h"
 #include "PlanetScanState.h"
 #include "TitleState.h"
+#include "TradeDepotState.h"
 #include "WarningState.h"
 
 #include "rlgl.h"
@@ -115,6 +121,30 @@ int main(int argv, char** argc)
 	OperationsState* operationsState = new OperationsState();
 	operationsState->Init("");
 	g_StateMachine->RegisterState(STATE_OPERATIONSSTATE, operationsState, "OperationsState");
+
+	BankState* bankState = new BankState();
+	bankState->Init("");
+	g_StateMachine->RegisterState(STATE_BANKSTATE, bankState, "BankState");
+
+	PersonnelState* personnelState = new PersonnelState();
+	personnelState->Init("");
+	g_StateMachine->RegisterState(STATE_PERSONNELSTATE, personnelState, "PersonnelState");
+
+	CrewAssignmentState* crewAssignmentState = new CrewAssignmentState();
+	crewAssignmentState->Init("");
+	g_StateMachine->RegisterState(STATE_CREWASSIGNMENTSTATE, crewAssignmentState, "CrewAssignmentState");
+
+	TradeDepotState* tradeDepotState = new TradeDepotState();
+	tradeDepotState->Init("");
+	g_StateMachine->RegisterState(STATE_TRADEDEPOTSTATE, tradeDepotState, "TradeDepotState");
+
+	ShipConfigState* shipConfigState = new ShipConfigState();
+	shipConfigState->Init("");
+	g_StateMachine->RegisterState(STATE_SHIPCONFIGSTATE, shipConfigState, "ShipConfigState");
+
+	PreflightState* preflightState = new PreflightState();
+	preflightState->Init("");
+	g_StateMachine->RegisterState(STATE_PREFLIGHTSTATE, preflightState, "PreflightState");
 
    g_StateMachine->MakeStateTransition(STATE_TITLESTATE);
 

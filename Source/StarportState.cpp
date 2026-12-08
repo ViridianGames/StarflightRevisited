@@ -4,6 +4,7 @@
 #include "../Geist/Source/Globals.h"
 #include "../Geist/Source/StateMachine.h"
 #include "GameGlobals.h"
+#include "PreflightState.h"
 
 #include <algorithm>
 #include <cmath>
@@ -28,7 +29,13 @@ namespace
     constexpr int kDoorNameWords[] = { 0xED62, 0xED72, 0xED88, 0xEDA1, 0xEDB3, 0xEDBE, 0xEDCF };
 
     // Door numbers, in the door table's order.
+    constexpr int kPersonnelDoor = 1;
+    constexpr int kCrewAssignmentDoor = 2;
+    constexpr int kShipConfigurationDoor = 3;
+    constexpr int kTradeDepotDoor = 4;
+    constexpr int kBankDoor = 5;
     constexpr int kOperationsDoor = 6;
+    constexpr int kDockingBayDoor = 7;
 
     constexpr int kWidth = 160;
     constexpr int kHeight = 200;
@@ -271,15 +278,56 @@ void StarportState::ApplyStep(const Step& step)
 
 void StarportState::EnterDoor()
 {
-    // DO-ROOM: the door's number picks the room.
-    if (m_Door == kOperationsDoor)
+    // DO-ROOM: the door's number picks the room. While evaluations wait
+    // at Operations (?>OP) the other rooms refuse with a beep (WEA7F).
+    int state = -1;
+    switch (m_Door)
+    {
+    case kPersonnelDoor:
+        state = STATE_PERSONNELSTATE;
+        break;
+    case kCrewAssignmentDoor:
+        state = STATE_CREWASSIGNMENTSTATE;
+        break;
+    case kTradeDepotDoor:
+        state = STATE_TRADEDEPOTSTATE;
+        break;
+    case kShipConfigurationDoor:
+        state = STATE_SHIPCONFIGSTATE;
+        break;
+    case kBankDoor:
+        state = STATE_BANKSTATE;
+        break;
+    case kOperationsDoor:
+        state = STATE_OPERATIONSSTATE;
+        break;
+    default:
+        break;
+    }
+    if (state >= 0 && m_Door != kOperationsDoor && GameVariable("?>OP") != 0)
+        return;
+    if (state >= 0)
     {
         WriteWorld();
-        g_StateMachine->MakeStateTransition(STATE_OPERATIONSSTATE);
+        g_StateMachine->MakeStateTransition(state);
         return;
     }
-    // The other rooms are not built yet; say which one this is.
-    m_Message = m_Doors[static_cast<size_t>(m_Door - 1)].name + ": NOT BUILT YET";
+    if (m_Door != kDockingBayDoor)
+        return;
+
+    // WEBA2: the pre-flight check; if the ship may go, the takeoff and
+    // its autosave. Space flight itself is not built yet.
+    WriteWorld();
+    Launch::g_problems = Launch::PreflightProblems();
+    if (Launch::g_problems != 0)
+    {
+        g_StateMachine->MakeStateTransition(STATE_PREFLIGHTSTATE);
+        return;
+    }
+    Launch::Takeoff();
+    std::string status;
+    AutoSave("Takeoff", status);
+    m_Message = "CLEARED FOR LAUNCH. SPACE FLIGHT IS NOT BUILT YET";
     m_MessageTime = GetTime();
 }
 
